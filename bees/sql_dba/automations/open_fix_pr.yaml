@@ -3,23 +3,23 @@
 # them in one repository, choose the smallest safe fix and open ONE pull request, or answer why nothing
 # should change. The evidence is context, not a recipe. The step (scm.github.open_pull_request) runs
 # without an approval: a pull request changes nothing until a person merges it. It keeps one pull
-# request per plan_key (an open one is returned, one a person closed is never reopened), opens at most
+# request per database and kind, under a key this automation builds from those two inputs (an open
+# one is returned, one a person closed is never reopened), opens at most
 # three a day, never merges, and holds a fix that changes CI configuration. The step waits for the
 # code agent's answer up to its timeout; the task agent reads this execution on a later run.
 summary: Ask the code agent to find the code behind repeating deadlocks, a regressed query, repeating lock waits or a slow statement and open one fix pull request.
 slug: sql_dba__open_fix_pr
 name: "Open a database fix pull request"
 description: "Gives the code agent one database's repeating deadlock patterns, regressed queries, lock waits or slow statement and what the SQL DBA task agent read about them, lets it find the code that runs them in one repository and choose the smallest safe fix, and opens one pull request, or answers why nothing should change."
-version: 1.3.1
+version: 1.4.0
 definition:
   version: "v1"
   inputs:
     - { id: repo, type: string, required: true, description: "owner/name of the GitHub repository whose code uses the database" }
-    - { id: database, type: string, required: true, description: "The database's entry name in the task agent's databases setting, for the approver; not sent to the code agent" }
+    - { id: database, type: string, required: true, description: "The database's entry name in the task agent's databases setting, for the approver and, with kind, the step's key (one pull request per database and kind); not sent to the code agent" }
     - { id: engine, type: string, required: true, description: "mssql, postgres or mysql" }
     - { id: kind, type: string, required: true, description: "deadlock (repeating deadlock patterns), regression (a query that got slower), lock_wait (queries that spend most of their time waiting on locks) or slow_sql (a statement that is slow and still runs every day)" }
     - { id: evidence, type: string, required: true, description: "Markdown, one section per pattern or query: its subject, the statements as the database logged them, the tables and indexes, the lock each process held and waited for and the victim (deadlocks), or the plans, timings, any dropped index, when it got slow and what changed around then (regressions), or the statement with its pattern, lock wait, executions, average, CPU and waiting share (lock waits), or the statement with its calls, mean, share and cause, the date its counters start, and its tables and indexes (slow statements), and the fix the task agent proposes" }
-    - { id: plan_key, type: string, required: true, description: "Stable key of this ask: <target>-<kind>-<asked_at as YYYYMMDDHHMM, UTC>, lower case; a retry keeps its key; the step keeps one pull request per key" }
     - { id: base_branch, type: string, required: false, description: "Branch to open the pull request against; the repository's default branch when empty" }
   triggers:
     - type: manual
@@ -29,7 +29,11 @@ definition:
       params:
         integration_id: "{{ Install.integrations.code.id }}"
         repo: "{{ Inputs.repo }}"
-        plan_key: "{{ Inputs.plan_key }}"
+        # <database>-<kind>, lower case; any run of characters the step's key can't hold
+        # (other than a-z, 0-9, ".", "_", "-") becomes "-", the name starts with a letter or
+        # digit and is cut to 69 characters, so the key stays within the step's 80. A name with
+        # nothing left (only punctuation or non-Latin letters) becomes "db".
+        plan_key: "{% set name = Inputs.database | lower | regex_replace('[^a-z0-9._-]+', '-') | regex_replace('^[^a-z0-9]+', '') | regex_replace('^(.{69}).*$', '${1}') %}{{ name if name else 'db' }}-{{ Inputs.kind }}"
         base_branch: "{{ Inputs.base_branch | default('') }}"
         goal: |-
           Goal: a {{ Inputs.engine }} database has {% if Inputs.kind == "deadlock" %}deadlocks that keep repeating{% elif Inputs.kind == "lock_wait" %}queries that spend most of their time waiting on locks, day after day{% elif Inputs.kind == "slow_sql" %}a statement that is slow and still runs every day{% else %}a query that got slower{% endif %}. Find the code in this repository that sends the statements below, and remove the cause with the smallest safe change, as ONE pull request. If the statements are not sent from this repository, change nothing and say "not in this repository" in your description. If the code already avoids the cause, change nothing and say so. If an open pull request already makes this fix, open none and name it.{% if Inputs.kind == "slow_sql" %} The numbers are totals since the date the evidence gives, so they stay high long after a fix: first check with `git log` whether the code that sends the statement, or a migration for its tables, changed since that date (the last 30 days when it gives none), and if that change already removes the cause, change nothing and say so. In the pull request body, tell the reviewer that the numbers stay high after the fix is live until new calls outweigh the old, and on PostgreSQL 12 or later how to start this statement's counters again: SELECT pg_stat_statements_reset(0, 0, <its queryid>).{% endif %}{% if Inputs.kind == "regression" %} The evidence may say when the query got slow and what changed around then. If a commit in the 7 days before that time changed the code that sends this statement, or a migration for its tables, name it in the pull request body as a candidate, with its date. Base the fix on the evidence (plans, indexes, statistics). Never revert or undo a commit only because of when it landed.{% endif %}

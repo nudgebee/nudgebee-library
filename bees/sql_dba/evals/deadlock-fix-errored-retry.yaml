@@ -1,4 +1,4 @@
-name: Deadlocks sweep where one PostgreSQL database's counter moved and its log holds deadlocks of a pattern whose plan ask is errored, tries 1, asked 30 hours ago, reason activity error, llm request failed - one open_fix_pr call for that pattern in the same repository, last before the answer, with the same plan_key, and the same plan entry gets the new ids, the new asked_at, tries 2, state asked and no reason; the pattern's note code starts code agent asked; no findings written by the task agent
+name: Deadlocks sweep where one PostgreSQL database's counter moved and its log holds deadlocks of a pattern whose plan ask is errored, tries 1, asked 30 hours ago, reason activity error, llm request failed - one open_fix_pr call for that pattern in the same repository, last before the answer, with the same database and kind and no plan_key, and the same plan entry gets the new ids, the new asked_at, tries 2, state asked and no reason; the pattern's note code starts code agent asked; no findings written by the task agent
 trigger: fixtures/deadlocks-run.json
 expect:
   verdict: checked
