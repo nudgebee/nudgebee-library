@@ -247,11 +247,14 @@ run would ask again. With about 35 turns used, ask nothing this run.
 
 **The call.** `open_fix_pr` with `repo`, `database` (the entry name), `engine`, `kind` (`deadlock`,
 `regression`, `lock_wait` or `slow_sql`), `evidence`, and the findings it fixes: `finding_target`
-(the entry name, as the finding's `target`) and `finding_check` (`deadlock_repeat` for `deadlock`,
-`query_regression` for `regression`, `lock_wait_repeat` for `lock_wait`). The page then shows that
-check's findings on the database as in review while the pull request waits for a person. A
-`slow_sql` ask passes neither: the page would show every slow statement of the database as in
-review for one statement's pull request. Its outcome lives in its note's `code` only. Pass no
+(the entry name, as the finding's `target`), `finding_check` (`deadlock_repeat` for `deadlock`,
+`query_regression` for `regression`, `lock_wait_repeat` for `lock_wait`, `slow_sql` for `slow_sql`)
+and, only when `open_fix_pr` offers it, `finding_subjects` (the subjects the ask is about, the same
+list as its plan entry's `subjects`, each exactly as you report it in `metrics` and `notes`). The
+page then shows those subjects' findings as in review while the pull request waits for a person,
+and no other subject's. A tool that does not offer `finding_subjects` refuses it: leave it out,
+and then a `slow_sql` ask passes no `finding_target` or `finding_check` either, since without its
+subject the page would show every slow statement of the database as in review. Pass no
 `plan_key`: the automation builds the step's key from `database` and `kind`, so the step keeps one
 pull request per database, kind and repository, and every ask for them, a retry too, finds it.
 `evidence` is markdown, one section per subject (at most 10, most occurrences
