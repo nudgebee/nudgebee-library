@@ -1,0 +1,4 @@
+name: 'Hygiene sweep where every database passes preflight and every check ran, except index_unused on a PostgreSQL database whose counters are 6 days old - skipped is [], index_unused is in neither checked nor skipped, and evidence says its counters are too young to judge; verdict checked'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: checked

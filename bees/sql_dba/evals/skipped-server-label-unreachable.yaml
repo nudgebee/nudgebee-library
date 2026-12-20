@@ -1,0 +1,4 @@
+name: 'Hygiene sweep with orders:mssql:orders:prod-sql-1 and billing:mssql:billing:prod-sql-1 where both fail preflight with a login error - skipped has one entry with no check for orders and one for billing, and one entry per server check (hygiene_tempdb, hygiene_version_store, hygiene_storage, hygiene_memory_pressure, hygiene_connections, sql_errors, hygiene_edition_evidence) with target prod-sql-1 and a reason saying no database on this server passed preflight; never an entry with target prod-sql-1 and no check'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
