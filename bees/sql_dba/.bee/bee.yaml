@@ -1,7 +1,7 @@
 schema: bee/v1
 name: sql_dba                            # canonical: snake_case, fixed forever
 display_name: SQL DBA
-version: 0.14.7
+version: 0.16.0
 description: Checks your SQL Server, PostgreSQL and MySQL databases the way a DBA would - daily hygiene with index advice from the workload and how full each connection limit is, every twelve hours the deadlocks and blocking that repeat, and every day the top statements on every engine and, on SQL Server, the waits, critical queries and regressions, with the code behind them, and for a query that got slower, when it got slow and what changed around then. On SQL Server, also the serious errors system_health recorded. For databases on RDS, also the instance's events, replica lag, exported error log, load, Enhanced Monitoring OS numbers and Performance Insights top statements, read through its AWS account; for databases on Cloud SQL, the instance's state, incidents, scheduled maintenance, recovery settings and deadlock logs, read through its GCP account. Findings live on the task agent's page; the team hears about them only when something changed.
 author: { name: Nudgebee }
 

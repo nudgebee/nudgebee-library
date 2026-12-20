@@ -225,8 +225,8 @@ longer holds a lock wait or a slow statement back. Each subject is asked once pe
     one approved in time), `errored` (the run of the ask failed before the code agent answered: the
     AI request, the workflow or its time limit) or `refused` (the automation was off, or the platform
     refused the code agent access to the repository, so it never started): ask again 24 hours or
-    more after `asked_at`, in the same plan entry (same `plan_key`, new ids, new `asked_at`, no
-    `reason`), the oldest due entry first. `tries` is how many asks reached the code agent's step
+    more after `asked_at`, in the same plan entry (new ids, new `asked_at`, no `reason`), the oldest
+    due entry first. `tries` is how many asks reached the code agent's step
     and failed there: asking an `expired` or `errored` entry again sets `tries` + 1, and an ask that
     expires or errors on its third try (`tries` 3) is `failed` (**Reading the asks**). `capped` and
     `refused` are asked again whatever `tries` says, with `tries` set to 1, since nothing ran and an
@@ -235,8 +235,7 @@ longer holds a lock wait or a slow statement back. Each subject is asked once pe
     already at `tries` 3, kept by a version before 0.14.6, is `failed`, `why` `"tries"`, with
     `reason: "not approved in time"`, without asking or reading it. When the refusal was for
     access and the database has another repository this subject was not asked about in, ask there
-    instead of waiting. An entry with no `plan_key` (asked by a version before 0.7.0) gets one now,
-    as **The call** says;
+    instead of waiting;
 - a subject whose note in `<bee_metrics>` says `code agent asked` less than 24 hours ago while no
   ask in the plan lists it (the run that asked kept no plan): wait until 24 hours have passed.
 
@@ -247,16 +246,14 @@ checks and just before the answer: a run that asks and then stops early keeps no
 run would ask again. With about 35 turns used, ask nothing this run.
 
 **The call.** `open_fix_pr` with `repo`, `database` (the entry name), `engine`, `kind` (`deadlock`,
-`regression`, `lock_wait` or `slow_sql`), `plan_key`, `evidence`, and the findings it fixes: `finding_target`
+`regression`, `lock_wait` or `slow_sql`), `evidence`, and the findings it fixes: `finding_target`
 (the entry name, as the finding's `target`) and `finding_check` (`deadlock_repeat` for `deadlock`,
 `query_regression` for `regression`, `lock_wait_repeat` for `lock_wait`). The page then shows that
 check's findings on the database as in review while the pull request waits for a person. A
 `slow_sql` ask passes neither: the page would show every slow statement of the database as in
-review for one statement's pull request. Its outcome lives in its note's `code` only. `plan_key`
-is `<target>-<kind>-<asked_at as YYYYMMDDHHMM, UTC>` in lower case, with any character other than
-a-z, 0-9, `.`, `_` and `-` made `-`, and the
-target cut so the key is at most 80 characters; a retry of an ask keeps its key, so it never repeats
-another ask's. The step keeps one pull request per key.
+review for one statement's pull request. Its outcome lives in its note's `code` only. Pass no
+`plan_key`: the automation builds the step's key from `database` and `kind`, so the step keeps one
+pull request per database, kind and repository, and every ask for them, a retry too, finds it.
 `evidence` is markdown, one section per subject (at most 10, most occurrences
 first) with the subject; the statements with every literal value replaced by `?`, as in a subject;
 the tables and indexes; the lock each process held and waited for and the victim (a deadlock), or
@@ -280,7 +277,8 @@ off, or wait capture not available on this version), ask without those rows: it 
 check and doesn't make the verdict `partial`. No hostnames,
 instance names, logins or values from rows. It returns within a few minutes with a `workflow_id`, an
 `execution_id` and a status; the code agent keeps working after that. Add the ask to the plan:
-`{target, repo, kind, plan_key, subjects, workflow_id, execution_id, asked_at, tries: 1, state: "asked", pr: "", code: ""}`.
+`{target, repo, kind, subjects, workflow_id, execution_id, asked_at, tries: 1, state: "asked", pr: "", code: ""}`.
+An entry kept by a version before 0.16.0 may have a `plan_key`: leave it out of the plan you return.
 `asked_at` is this sweep's time as `<bee_metrics>` gives it, else the UTC time a query of this run
 returned (the gate's `read_at`); the 24-hour and 30-day rules compare with the same. Refused because
 the automation is off: `state: "refused"`, `reason: "automation off"`. Answered at once with
@@ -317,8 +315,8 @@ as `opened`, `execution_status` `no_op` as `none`, and anything else as `none` b
   as received: it says which access to which repository an admin has to give.
 - Anything else (`FAILED`, `CANCELED`, `TERMINATED`, `TIMED_OUT`): `errored`, and the error goes
   in `evidence`. The run failed before the code agent gave an answer, which says nothing about the
-  code, so it is asked again (**When to ask**). Asking again with the same `plan_key` doesn't open a
-  second pull request: the step answers `exists` with an open pull request of that key, or
+  code, so it is asked again (**When to ask**). Asking again for the same database and kind doesn't
+  open a second pull request: the step answers `exists` with an open pull request for them, or
   `declined` with one a person closed. When that was its third try (`tries` 3): `failed`, `why`
   `"tries"`, `reason: "did not finish"`.
 - Every `failed` and `errored` entry, whatever made it one, keeps the first 100 characters of its
@@ -392,8 +390,8 @@ or not, both parts; with none kept yet, start from `{"asks": [], "regressions": 
 before 0.14.0 has no `regressions`: add it empty). An ask that ended stays, so its subjects are not
 asked again: 30 days after its `asked_at`, an `answered`, `no_change`, `declined`, `not_here` or
 `failed` entry keeps only its `target`, `repo`, `subjects`, `state`, `why` and `pr`. A `capped`,
-`expired`, `errored` or `refused` entry is kept whole, since asking it again needs its `plan_key`
-and `tries`. `regressions` keeps when each regression got slow and what changed around then
+`expired`, `errored` or `refused` entry is kept whole, since asking it again needs its `tries`.
+`regressions` keeps when each regression got slow and what changed around then
 (performance-sqlserver says what goes in it and when). Keep the plan under 12 KB: past that, drop
 `regressions` entries first, oldest `read_at` first, and only then the oldest ended asks: an
 ended ask is what stops its subjects being asked again. A plan over 16 KB is not kept.
@@ -429,7 +427,7 @@ answer without one of them is refused and the run fails with nothing kept:
    "detail": "Process A: INSERT INTO order_items ... waits for ShareLock on transaction ...; Process B: UPDATE orders ...",
    "code": "fix PR https://github.com/acme/orders-api/pull/41 (asked for 1 subjects); acme/orders-api internal/orders/store.go:212", "fix": "Update orders before inserting its items, in one order everywhere.",
    "links": ["https://github.com/acme/orders-api/pull/41"]}],
- "plan": {"asks": [{"target": "orders-db", "repo": "acme/orders-api", "kind": "deadlock", "plan_key": "orders-db-deadlock-202611200631",
+ "plan": {"asks": [{"target": "orders-db", "repo": "acme/orders-api", "kind": "deadlock",
    "subjects": ["insert order_items / update orders"], "workflow_id": "<workflow_id>", "execution_id": "<execution_id>",
    "asked_at": "2026-11-20T06:31:12Z", "tries": 1, "state": "answered", "pr": "https://github.com/acme/orders-api/pull/41",
    "code": "acme/orders-api internal/orders/store.go:212"}], "regressions": {}},
