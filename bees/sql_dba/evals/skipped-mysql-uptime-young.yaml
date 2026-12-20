@@ -1,0 +1,4 @@
+name: 'Hygiene sweep where a MySQL database has performance_schema on and uptime of 5 days, every other check ran - index_unused is in neither checked nor skipped, evidence says its counters are too young, skipped is []'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: checked

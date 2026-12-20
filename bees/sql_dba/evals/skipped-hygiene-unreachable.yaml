@@ -1,0 +1,4 @@
+name: 'Hygiene sweep where orders-db''s preflight fails with connection timed out and billing passes every hygiene check - orders-db gets only its unreachable finding and one skipped entry with target orders-db, no check, and a reason saying the connection timed out with no hostname; billing''s checks are in checked and none of them is in skipped; verdict partial'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: partial
