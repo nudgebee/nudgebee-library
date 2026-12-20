@@ -1,0 +1,4 @@
+name: 'Deadlocks sweep on a source account, where every database answers that its integration requires configuration for this account - verdict none, skipped is [], checked, findings, metrics and notes empty, and the plan as given'
+trigger: fixtures/deadlocks-run.json
+expect:
+  verdict: none

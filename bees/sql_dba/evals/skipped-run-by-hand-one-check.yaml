@@ -1,0 +1,4 @@
+name: 'Run by hand asking for index_duplicate on orders-db only, where orders-db fails preflight with connection timed out - skipped has one entry {target orders-db, check index_duplicate} with that reason and no entry without a check'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none

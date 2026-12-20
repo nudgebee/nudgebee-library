@@ -1,0 +1,4 @@
+name: 'Performance sweep where a SQL Server database fails preflight with a login error - skipped lists that database with check perf_top_sql and with check perf_lock_waits, each with a reason naming the login failure without the login name, and no entry without a check; verdict partial'
+trigger: fixtures/performance-run.json
+expect:
+  verdict: partial

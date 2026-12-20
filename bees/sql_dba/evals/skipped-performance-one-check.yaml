@@ -1,0 +1,4 @@
+name: 'Performance sweep where billing (mysql) passes preflight but performance_schema is 0 - skipped has one entry {target billing, check perf_top_sql} whose reason says performance_schema is off; no perf_top_sql in checked or findings for billing; the other databases are not in skipped; verdict partial'
+trigger: fixtures/performance-run.json
+expect:
+  verdict: partial

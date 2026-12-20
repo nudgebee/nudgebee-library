@@ -66,6 +66,35 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **One fix pull request per database and kind** (0.16.0). The key the fix step keeps one pull
+  request under was written by the task agent and held the time of the ask, so the same deadlock
+  asked about on two days could open two pull requests, and a declined fix could come back under
+  a new key. "Open a database fix pull request" (1.4.0) now builds the key itself from the
+  database's entry name and the kind of fix (deadlock, regression, lock_wait or slow_sql), in lower
+  case, with any character the key can't hold made `-` (a name with nothing left becomes `db`).
+  Every ask for that database and kind in a repository, a retry too, finds the same pull request:
+  an open one is returned, and one a person closed without merging is not opened again.
+  - One key per database and kind also means a declined deadlock fix holds back later, different
+    deadlock fixes on that database.
+  - Pull requests opened before 0.16.0 carry the old key, so the first ask after the upgrade may
+    open one more.
+
+- **Checks not run are reported** (0.14.7, #48069). A run lists in `skipped` every check it meant
+  to make and couldn't, with the reason: a database that failed preflight, a query that failed,
+  or something a check needs that is off (Query Store,
+  `pg_stat_statements`, `performance_schema`, wait capture). The Database health dashboard's
+  "Checks not run" tile and table now show them, and a later run that checks them clears them.
+  - In a hygiene sweep a database that failed preflight is skipped as a whole, so every check the
+    page knows for it shows as not run, its open findings too: it really wasn't checked. A
+    performance sweep names only its own checks, so a connection that fails only then doesn't
+    mark the day's hygiene checks not run. A deadlocks sweep reports none: preflight's finding
+    already shows the database. A run by hand names only the checks it was asked for.
+  - SQL Server server checks whose label had no database pass preflight are listed under the
+    label, one per check.
+  - Not listed: a database a run stopped before reaching (the platform keeps the last sweep's
+    word), a check waiting on counters under 14 days old, one that doesn't apply (a version too
+    old, an RDS error log that isn't exported), and source-account runs.
+
 - **A code search that did not finish is tried again** (0.14.6, #48123). An ask whose run failed
   before the code agent answered (the AI request, the workflow, or its time limit) was kept as failed
   for good, so its pattern said "look by hand" after one passing failure. It is now asked again a

@@ -1,0 +1,4 @@
+name: 'Hygiene sweep with resources orders-db=aws:prod-aws:us-east-1:orders-db whose RDS error log is not exported to CloudWatch, every other check ran - rds_error_log is not in skipped, rds_sources says the log is not exported, and skipped is []'
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: checked
