@@ -66,6 +66,14 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **A fix pull request is in review on its own findings** (0.16.1). An ask now names the subjects
+  it is about (`finding_subjects`, the same list as its plan entry), so the page shows those
+  patterns, queries or statements as in review while the pull request waits for a person, and no
+  other subject of the same database. A slow-statement ask now names its check and statement too
+  (only where the subjects are offered), so it shows in review on that statement only. The agent passes the subjects only where the
+  platform offers them; elsewhere it leaves them out, and a subject's finding shows no in-review
+  badge.
+
 - **One fix pull request per database and kind** (0.16.0). The key the fix step keeps one pull
   request under was written by the task agent and held the time of the ask, so the same deadlock
   asked about on two days could open two pull requests, and a declined fix could come back under
