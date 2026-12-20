@@ -8,7 +8,7 @@ summary: Review one merged pull request for security flaws.
 slug: code_security_hunter__review_merged_pr
 name: "Review a merged pull request for security flaws"
 description: "Has the code agent read one merged pull request for security flaws, and returns what it confirmed. Posts nothing."
-version: 1.1.0
+version: 1.2.0
 definition:
   version: "v1"
   inputs:
@@ -49,6 +49,24 @@ definition:
               and date units; a URL or host from the caller that the server then calls, and credentials sent to it;
               secrets in code, logs, errors or answers; signatures, tokens or certificates not verified, or compared
               unsafely; unsafe deserialization; a check that lets the request through when it fails or errors.
+              Then take the lines below that fit the change, and skip the others.
+              Customer data: every read, list, count, export and bulk change is limited to the caller's tenant, as are
+              cache keys, file paths and search indexes; access that was taken away or data that was deleted is gone from
+              the copies too.
+              Sign-in, sessions and keys: a token's signature, issuer, audience and expiry are all checked; a reset,
+              invite or login link works once and only for its owner; a redirect goes only to known addresses; an API key
+              can do no more than the person who made it; a limit on attempts can't be avoided by changing a header or a
+              field the caller controls.
+              Messages, webhooks and internal calls: the receiver checks who sent it and which tenant it is for instead of
+              trusting the sender's fields; a repeated or late message does no harm; a reply reaches only the one who asked;
+              an internal route can't be called from outside.
+              AI agents and their tools: text from a customer, a web page, a log or a tool's answer is never trusted as an
+              instruction or a permission; each tool call is checked against what the person asking may do, not what the
+              agent may do; a command judged read-only can't write through a flag, a second command or a nested shell.
+              Cloud and deployment: a role, service account or network rule gives no more than the code needs; a secret
+              isn't readable by other workloads; a container doesn't gain access to its host.
+              Builds and dependencies: a workflow that runs code from a pull request holds no secret and can't write; what
+              is downloaded is pinned and verified.
               Report a flaw only when you can name who could use it, the input they control, and what they reach or
               change that they should not. Not flaws: a missing second layer when another check already stops it, code
               only an administrator of the whole installation can reach, test code, style, and best practice in general.
