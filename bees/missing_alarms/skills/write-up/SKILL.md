@@ -58,8 +58,12 @@ Entries not re-proved this week keep their `wf` and `ex`: the finding copies the
 
 ## Chat: create
 "create <target> <check>" (or the alert or title of an open proposal):
-1. Find the entry in `open` (the plan in the run message). Not there, or `kind: suggested`: say a
-   rule is created only from a proven proposal, and stop.
+1. Find the entry in `open` (the plan in the run message). A proposal made by a run by hand is not
+   in the plan: then take the body and case from that finding as the person gives it or as its
+   `fix_code` and evidence show it (alert, expr, for, severity, case namespace, case series,
+   detection time), and say you did. `kind: suggested`, or no body and detection time to be had:
+   say a rule is created only from a proven proposal, and stop. `create_rule` measures the rule
+   again before it creates anything, so a body that no longer holds is not created.
 2. Run `create_rule` with the entry's `alert`, `expr`, `for`, `sev` as `severity`, `step`, `ns` as
    `case_namespace`, `series` as `case_series`, `det` as `detection_time`, a one-line `summary` and a
    `description` (what it means and what to check first), and `finding_target` / `finding_check`
