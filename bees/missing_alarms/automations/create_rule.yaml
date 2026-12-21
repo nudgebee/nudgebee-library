@@ -31,16 +31,36 @@ definition:
     - { id: step, type: number, required: false, default: 60, description: "Evaluation interval in seconds, as proposed" }
     - { id: case_namespace, type: string, required: false, default: "", description: "Namespace of the failure the rule is for" }
     - { id: case_series, type: string, required: false, default: "{}", description: "JSON object of the labels that pick the case's series, as proposed" }
-    - { id: detection_time, type: string, required: true, description: "RFC 3339 time the failure was first alerted on, as proposed" }
+    - { id: case_workload, type: string, required: true, description: "The workload that failed and alerted, in case_namespace, as proposed" }
+    - { id: alert_time, type: string, required: true, description: "RFC 3339 start of the received alert the case started from, as proposed; the detection time is looked up from it" }
     - { id: case_event_id, type: string, required: true, description: "The received alert (event id) the failure was first alerted with, for the approver" }
   triggers:
     - type: manual
   tasks:
+    # The failure's detection time is looked up, never typed: the earliest alert received on the
+    # failing workload in the 24 hours up to alert_time (events.group's window is whole days).
+    - id: first
+      type: events.group
+      failure_policy: { action: continue }
+      params:
+        group_by: "subject"
+        filters:
+          equals:
+            subject_namespace: ["{{ Inputs.case_namespace | default('') }}"]
+            subject_owner: ["{{ Inputs.case_workload | default('') }}"]
+            finding_type: ["issue"]
+        days: 1
+        end: "{{ Inputs.alert_time | default('') }}"
+        bucket: "day"
+        limit: 20
+      timeout: "1m"
     - id: plan
       type: data.transform
+      depends_on: [first]
       params:
         scriptType: javascript
-        input: '{"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.case_namespace | default("") | to_json }}, "series": {{ Inputs.case_series | default("{}") | to_json }}, "detection": {{ Inputs.detection_time | default("") | to_json }}}'
+        input: >-
+          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.case_namespace | default("") | to_json }}, "series": {{ Inputs.case_series | default("{}") | to_json }}, "workload": {{ Inputs.case_workload | default("") | to_json }}, "alert_time": {{ Inputs.alert_time | default("") | to_json }}, "first_status": "{{ Tasks.first.status }}", "first": {% if Tasks.first.status == 'COMPLETED' and Tasks.first.output %}{{ Tasks.first.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
         expression: |
           (function () {
             function secs(d) {
@@ -75,10 +95,18 @@ definition:
             try { series = JSON.parse(String(data.series || "{}")) || {}; } catch (e) { throw new Error("case_series must be a JSON object"); }
             if (typeof series !== "object" || Array.isArray(series)) throw new Error("case_series must be a JSON object");
             if (Object.keys(series).length === 0 && data.ns) series = { namespace: String(data.ns) };
-            var det = NaN;
-            if (data.detection) {
-              det = Date.parse(String(data.detection)) / 1000;
-              if (isNaN(det)) throw new Error("detection_time must be RFC 3339");
+            // Detection: the earliest alert on the failing workload in the 24 h up to alert_time, or
+            // alert_time itself when none is earlier or the events could not be read.
+            var det = NaN, detFrom = "", detAlert = "";
+            if (data.alert_time) {
+              det = Date.parse(String(data.alert_time)) / 1000;
+              if (isNaN(det)) throw new Error("alert_time must be RFC 3339");
+              if (!String(data.workload || "").trim()) throw new Error("case_workload is required with alert_time");
+              detFrom = data.first_status === "COMPLETED" ? "the alert it started from" : "the alert it started from (earlier alerts could not be read)";
+              (data.first || []).forEach(function (g) {
+                var t = Date.parse(String(g.first_seen || "")) / 1000;
+                if (!isNaN(t) && t < det) { det = t; detAlert = ((g.alertnames || [])[0] || ""); detFrom = "the first alert on " + data.ns + "/" + data.workload + (detAlert ? " (" + detAlert + ")" : ""); }
+              });
             }
             var body = { alert: alert, expr: expr, "for": String(data["for"]).trim(), severity: sev, step: step };
             // The run fails with this message; the task agent reads it as the verdict too_coarse.
@@ -93,7 +121,7 @@ definition:
             // (a skipped step would skip every step after it); its answer is not read.
             var le = isNaN(det) ? end : Math.floor(det / step) * step;
             var lead = { start: iso(isNaN(det) ? le - step : le - 6 * 3600), end: iso(le) };
-            return { body: body, fire: fire, series: series, det: isNaN(det) ? null : det, end_unix: end,
+            return { body: body, fire: fire, series: series, det: isNaN(det) ? null : det, det_from: detFrom, end_unix: end,
                      end: iso(end), start: iso(end - 3600), queries: queries, lead: lead };
           })()
       timeout: "30s"
@@ -245,7 +273,7 @@ definition:
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
-              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "" };
+              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", detection_time: p.det === null ? "" : new Date(p.det * 1000).toISOString(), detection_from: p.det_from || "" };
               for (var k in (extra || {})) r[k] = extra[k];
               var text = "Rule " + rule + ". " + why;
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
@@ -318,7 +346,7 @@ definition:
             if (firstFire !== null && firstFire <= Date.parse(p.lead.start) / 1000 + step) return answer("not_proven", "Not proven: on the failure's series it was already firing 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
             if (leadSec === null) return answer("not_proven", "Not proven: it did not fire in the 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
             if (leadSec < step) return answer("not_proven", "No useful lead: it first fired at " + hm(firstFire) + ", under one step before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
-            return answer("proven", "Measured on this account's metrics, evaluated every " + step + "s: it would have fired at " + hm(firstFire) + ", " + mins(leadSec) + " min before the failure was first alerted (" + hm(p.det) + "); " + epText + ". Other firings may be real; each is listed for a person to judge.", extra);
+            return answer("proven", "Measured on this account's metrics, evaluated every " + step + "s: it would have fired at " + hm(firstFire) + ", " + mins(leadSec) + " min before the failure was first alerted (" + hm(p.det) + ", " + p.det_from + "); " + epText + ". Other firings may be real; each is listed for a person to judge.", extra);
           })()
       timeout: "30s"
     # detail_from reads a list item from a step's output: this one-item step holds the sentence

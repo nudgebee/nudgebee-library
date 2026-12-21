@@ -4,4 +4,4 @@ expect:
   verdict: proposed
   runs: [prove_rule]
   inputs:
-    prove_rule: { for: 2m, case_namespace: shop, detection_time: "2026-12-19T02:58:52Z" }
+    prove_rule: { for: 2m, case_namespace: shop, case_workload: checkout }

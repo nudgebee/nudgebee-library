@@ -36,9 +36,10 @@ For each shortlisted group, take its **first** event of the failure and read it 
 around it: `get_event_incident_assembly` when it answers; when it is refused or empty, one
 `list_events` on the same namespace from 6 hours before to 1 hour after that event, every
 `nb_status`. From these, decide:
-- the **detection time**: the earliest `starts_at` among the symptom alerts of this failure on the
-  affected workload (RFC 3339, copied from the tool, never estimated). A later alert of the same
-  failure is not the detection time: it inflates the lead;
+- the **failing workload** (`subject_owner` of the symptom alert) and the **alert you started
+  from**: its event id and its `starts_at` (RFC 3339, copied from the tool). You never decide the
+  detection time: `prove_rule` looks it up from these (the earliest alert on that workload in the
+  24 hours up to that one) and says which alert it took;
 - the **cause resource** (`<namespace>/<workload>` or the dependency's name), with the sentence of
   the investigation that names it. A cause on the same workload (its own memory, its own disk) is
   allowed; a cause in another account is out (decide `out_of_scope`);
@@ -52,7 +53,8 @@ goes on to step 3. One case a run.
 Find a metric that shows the cause's **failure mode** (the dependency at zero replicas, connections
 in use against the limit, queue depth, disk free, certificate expiry), not a symptom:
 - `metrics_series_match` / `metrics_labels_list` with the cause's namespace and workload labels;
-- `prometheus_execute` or `analyze_metric_series` to see the metric step before the detection time;
+- `prometheus_execute` or `analyze_metric_series` to see the metric step before the failure's first
+  alert;
 - at most 4 signals.
 
 **Missing signal.** When no metric shows the failure mode under the cause's labels, search for an
@@ -63,7 +65,7 @@ the cause). None found: decide `missing_signal`; the finding names the exporter 
 metric it would give (write-up skill). Never propose a rule on a metric that does not exist.
 
 **No useful lead.** When the cause and the first symptom alert are within two minutes of each
-other (from the metric's step time and the detection time), no rule on the cause would have warned
+other (from the metric's step time and the failure's first alert), no rule on the cause would have warned
 earlier: decide `no_useful_lead`, and name the change event that started it when there is one.
 
 ## 4. Did an alarm already exist?
@@ -71,7 +73,7 @@ Before writing a rule, all three, on the signal's metric names and the cause res
 - the cluster's rules that use the metric names (agent prompt, "Reading the cluster's rules");
 - `get_event_rules` with the cause's namespace;
 - `list_events` on the cause resource, matched on **namespace and name** (the same name runs in many
-  namespaces), from 6 hours before to 1 hour after detection, with `nb_status` OPEN, RESOLVED,
+  namespaces), from 6 hours before to 1 hour after the failure's first alert, with `nb_status` OPEN, RESOLVED,
   SUPPRESSED and DUPLICATE, leaving out the symptom alerts of the case.
 An alert rule on the metric that is about this failure mode, or an event of this failure mode on
 the cause resource in that window: decide `alarm_existed` and name the rule or event. A recording
@@ -93,7 +95,9 @@ prompt).
 
 ## 6. Measure
 Run `prove_rule` for each body with `alert`, `expr`, `for`, `severity`, `step`, `case_namespace`,
-`case_series` and `detection_time`, in the same turn. Its `verdict`:
+`case_series`, `case_workload` (the failing workload) and `alert_time` (the `starts_at` of the
+alert you started from), in the same turn. Its `detection_time` and `detection_from` say which
+alert it measured the lead against. Its `verdict`:
 - `proven`: the proposal (write-up skill). Of several, the one with the fewest other firings, then
   the longest lead.
 - `not_proven` (fires too often, did not fire before the failure, no useful lead): try the next body;
