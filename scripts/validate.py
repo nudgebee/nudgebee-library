@@ -58,6 +58,8 @@ TASK_TYPES = {
     "tickets.acknowledge", "tickets.add_comment", "tickets.assign", "tickets.create",
     "tickets.escalate", "tickets.get", "tickets.get_comments", "tickets.resolve",
     "tickets.transition", "tickets.update",
+    # alert rules
+    "alerts.create_rule", "alerts.disable_rule",
     # kubernetes
     "k8s.cli", "k8s.continuous_rightsize", "k8s.horizontal_rightsize",
     "k8s.node_graceful_shutdown", "k8s.pod_delete", "k8s.pv_rightsize",

@@ -1,0 +1,121 @@
+schema: bee/v1
+name: missing_alarms                    # canonical: snake_case, fixed forever
+display_name: Missing Alarms
+version: 0.1.0
+description: Once a week, finds the failures on your Kubernetes cluster where only the symptoms alerted (a crash loop, errors, latency), works out what failed first, and measures an alert rule on that cause against the cluster's own last 14 days - how much earlier it would have fired, and every other time it would have fired. Each rule it can back with those numbers is listed on its page with the numbers, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Where the cause has no metric at all, it says which exporter to add instead. Once a month, it also lists application metrics no alert or recording rule uses. Never changes routing or paging configuration.
+author: { name: Nudgebee }
+
+install:
+  account_types: [k8s]
+  scope: [account]
+
+settings:
+  report_channel:
+    type: channel
+    title: Report channel
+    description: Where a weekly sweep posts what changed (new rule proposals, proposals that no longer hold). Nothing is posted when nothing changed, and runs by hand never post.
+
+report:
+  channel: report_channel
+
+output:                                 # summary, evidence and runs are built in
+  verdict: { enum: [proposed, none, partial] }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+      required: [target, check]
+  skipped:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        reason: { type: string }
+      required: [target, reason]
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        severity: { enum: [info, warning] }
+        title: { type: string }
+        detail: { type: string }
+        # Where the detail is, word for word: the sentence prove_rule wrote with the rule body and
+        # its numbers. The platform copies it in, so no number in a proposal is retyped by the model.
+        detail_from:
+          type: object
+          properties:
+            workflow_id: { type: string }
+            execution_id: { type: string }
+            key: { type: string }
+            key_field: { type: string }
+            field: { type: string }
+          # No required keys: a reference with one missing would fail the whole run; the platform
+          # drops it and keeps the finding.
+        value: { type: number }
+        unit: { enum: [minutes, rules] }
+        link: { type: string }
+        state: { enum: [open, planned] }
+        next: { enum: [review, ticket] }
+        fix: { type: string }
+        fix_code: { type: string }
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              claim: { type: string }
+              source: { type: string }
+            required: [claim]
+      required: [target, check, severity, title]
+  notes:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        subject: { type: string, enum: [""] }   # findings are kept by target and check
+        detail: { type: string }
+        fix: { type: string }
+        links: { type: array, items: { type: string } }
+      required: [target, check, subject, detail]
+  # Cases still to read, cases decided, open proposals and created rules, kept by the platform
+  # between sweeps.
+  plan:
+    type: object
+
+# Only sweeps keep their plan: a run by hand or from chat reads it, never moves it.
+memory:
+  plan_field: plan
+  plan_from: schedule
+
+# One finding per proposal (target <namespace>/<workload>, check missing_alarm:<signal>), per
+# missing signal (check missing_signal:<technology>), and per created rule (check created:<alert>,
+# which offers "remove"). A proposal the weekly re-proof could not reach is listed in skipped, so
+# it shows as not checked this week instead of vanishing.
+findings:
+  checked_field: checked
+  skipped_field: skipped
+  findings_field: findings
+  units: [minutes, rules]
+  notes_field: notes
+  outcome:
+    label: Alarms created
+    automation: create_rule
+    unit: rules
+    period: month
+    direction: up
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count.
+  max_tokens_per_run: 300000
+  max_runs_per_day: 6                   # the sweeps, plus chat runs (create, remove, one case)
+  timeout: 30m                          # create_rule waits on the person's approval in its own run, not here

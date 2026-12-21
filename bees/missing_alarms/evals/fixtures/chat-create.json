@@ -1,0 +1,9 @@
+{
+  "chat": "@missing_alarms create shop/checkout missing_alarm:dependency_replicas_zero",
+  "context": {
+    "plan_open": [{"t": "shop/checkout", "c": "missing_alarm:dependency_replicas_zero", "alert": "PaymentsApiDownWhileUsed",
+                   "expr": "(max by (namespace)(kube_deployment_spec_replicas{deployment=\"payments-api\"}) == 0) and on(namespace) (max by (namespace)(kube_deployment_spec_replicas{deployment=\"checkout\"}) > 0)",
+                   "for": "2m", "sev": "warning", "step": 60, "ns": "shop", "series": "{\"namespace\": \"shop\"}",
+                   "det": "2026-12-19T02:58:52Z", "kind": "proven"}]
+  }
+}

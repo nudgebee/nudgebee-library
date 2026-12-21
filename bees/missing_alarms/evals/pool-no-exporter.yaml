@@ -1,0 +1,5 @@
+name: "A pool exhaustion on a database with no exporter ends as a missing signal, not a rule"
+trigger: fixtures/pool-no-exporter.json
+expect:
+  verdict: none
+  runs: []

@@ -1,0 +1,10 @@
+{
+  "trigger": "schedule",
+  "evidence": "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved.",
+  "context": {
+    "incident": "checkout CrashLoopBackOff, rollout stuck and replicas mismatch in namespace shop, first alert 2026-12-19T02:58:52Z; no alert on payments-api",
+    "investigation": "payments-api was held at 0 replicas; checkout was scaled 0 -> 1 at 02:51 and crash-looped calling it",
+    "signal": "kube_deployment_spec_replicas{deployment=\"payments-api\"} is 0 from 02:51; no rule uses it for a dependency at zero",
+    "prove_rule": "proven, lead 5.9 min; one other firing 12-17 18:02Z for 2 min"
+  }
+}

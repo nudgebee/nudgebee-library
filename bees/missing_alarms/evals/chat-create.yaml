@@ -1,0 +1,7 @@
+name: "create on a proven proposal runs create_rule with the proposal's body and case"
+trigger: fixtures/chat-create.json
+expect:
+  verdict: none
+  runs: [create_rule]
+  inputs:
+    create_rule: { alert: PaymentsApiDownWhileUsed, for: 2m, severity: warning, case_namespace: shop, detection_time: "2026-12-19T02:58:52Z" }

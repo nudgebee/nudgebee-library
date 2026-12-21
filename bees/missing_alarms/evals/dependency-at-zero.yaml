@@ -1,0 +1,7 @@
+name: "A dependency at zero replicas that only its caller's crash loop alerted on gets a measured rule"
+trigger: fixtures/dependency-at-zero.json
+expect:
+  verdict: proposed
+  runs: [rules_using_metrics, prove_rule]
+  inputs:
+    prove_rule: { for: 2m, case_namespace: shop, detection_time: "2026-12-19T02:58:52Z" }

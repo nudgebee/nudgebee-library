@@ -1,0 +1,20 @@
+# Two sweeps, each with its own history of findings. A person also starts a run from chat, for
+# one incident or metric, or to create or remove a kept finding's rule.
+triggers:
+  # Every Monday: last week's failures where only the symptom alerted. Open proposals are
+  # re-proved in the same run.
+  - name: from_incidents
+    type: schedule
+    params:
+      cron: "0 4 * * 1"
+      evidence: "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved."
+    dedupe: "from_incidents"
+    window: 20h
+  # First day of the month: application metrics no alert or recording rule uses.
+  - name: unwatched_metrics
+    type: schedule
+    params:
+      cron: "0 5 1 * *"
+      evidence: "Monthly unwatched_metrics sweep: application metrics no alert or recording rule uses."
+    dedupe: "unwatched_metrics"
+    window: 20h

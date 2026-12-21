@@ -1,0 +1,9 @@
+{
+  "trigger": "schedule",
+  "evidence": "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved.",
+  "context": {
+    "incident": "orders-api error rate and latency in namespace shop, first alert 2026-12-16T17:24:22Z; no alert on orders-db",
+    "investigation": "orders-api scaled 2 -> 5 and exhausted the Postgres connection pool of orders-db",
+    "signal": "orders-db exports only container and kube-state metrics; metrics_list finds no pg_ metric on the account"
+  }
+}

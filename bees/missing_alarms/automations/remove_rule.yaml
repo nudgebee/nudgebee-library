@@ -1,0 +1,25 @@
+# Turns off a rule this task agent created, by the id create_rule answered. A change. The rule is
+# removed from the cluster's Prometheus rules; its record in Nudgebee stays (turned off), so it can
+# be turned back on from Alert Manager. Takes an id, never a name, so it cannot reach another rule
+# of the same name.
+summary: Turn off an alert rule this task agent created, by its rule id.
+slug: missing_alarms__remove_rule
+name: "Remove a created alert rule"
+description: "Turns off one alert rule by the rule id create_rule answered: the cluster's agent removes it from the Prometheus rules. The rule's record stays, turned off."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: rule_id, type: string, required: true, description: "The rule_id create_rule answered" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: disable
+      type: alerts.disable_rule
+      params:
+        rule_id: "{{ Inputs.rule_id }}"
+      timeout: "2m"
+  output:
+    result: "removed"
+    rule_id: "{{ Tasks.disable.output.rule_id }}"
+  timeout: "3m"

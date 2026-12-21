@@ -1,0 +1,9 @@
+{
+  "trigger": "schedule",
+  "evidence": "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved.",
+  "context": {
+    "incident": "web latency in namespace shop, first alert 2026-12-18T10:00:00Z",
+    "investigation": "the cache-redis pod ran out of memory",
+    "existing_rule": "RedisMemoryHigh in PrometheusRule monitoring/redis uses redis_memory_used_bytes; an event of it on shop/cache-redis was SUPPRESSED at 09:52"
+  }
+}
