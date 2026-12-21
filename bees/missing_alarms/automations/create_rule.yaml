@@ -302,4 +302,4 @@ definition:
     result: "{% if Tasks.create.status == 'COMPLETED' %}created{% else %}unchanged{% endif %}"
     rule_id: "{% if Tasks.create.status == 'COMPLETED' %}{{ Tasks.create.output.rule_id }}{% endif %}"
     proof: "{{ Tasks.decide.output.data | to_json }}"
-  timeout: "20m"
+  timeout: "30m"

@@ -300,4 +300,4 @@ definition:
       timeout: "1m"
   output:
     result: "{{ Tasks.decide.output.data | to_json }}"
-  timeout: "15m"
+  timeout: "25m"
