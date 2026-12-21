@@ -23,8 +23,8 @@
 #                  first step with an error that starts "too_coarse:";
 #   too_large      a day's answer holds over 500 firing series: too many to judge;
 #   query_refused  the store refused or failed a query.
-# The sentence (results[0].sentence, key "proof") states the rule body and the numbers; the task
-# agent's finding copies it word for word with detail_from.
+# The sentence (step proof, key "proof", field sentence) states the rule body and the numbers; the
+# task agent's finding copies it word for word with detail_from. The answer is decide.data.
 #
 # create_rule repeats these steps (tasks plan to proof) unchanged; tests/test_missing_alarms.py
 # fails when the two drift.
@@ -162,12 +162,45 @@ definition:
               end_time: "{{ LoopItem.day.end }}"
               step_interval: "{{ Tasks.plan.output.data.body.step }}"
             timeout: "2m"
+          # The day's firing as runs per series, so only start, end and labels leave the loop (the
+          # raw minute-by-minute answer would land in the run's result).
+          - id: runs
+            type: data.transform
+            depends_on: [range]
+            params:
+              scriptType: javascript
+              input: >-
+                {"step": {{ Tasks.plan.output.data.body.step }},
+                "status": "{{ Tasks['range'].status }}",
+                "metrics": {% if Tasks['range'].status == 'COMPLETED' and Tasks['range'].output %}{{ Tasks['range'].output.metrics | to_json }}{% else %}null{% endif %}}
+              expression: |
+                (function () {
+                  if (data.status !== "COMPLETED") return [];
+                  function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
+                  var out = [];
+                  (data.metrics || []).forEach(function (q) {
+                    (q.payload || []).forEach(function (r) {
+                      var start = null, last = null;
+                      (r.timestamps || []).forEach(function (t, i) {
+                        t = ts(t);
+                        if (!(Number(r.values[i]) > 0)) return;
+                        if (start !== null && t - last > data.step) { out.push({ s: start, e: last, l: r.metric }); start = null; }
+                        if (start === null) start = t;
+                        last = t;
+                      });
+                      if (start !== null) out.push({ s: start, e: last, l: r.metric });
+                    });
+                  });
+                  return out;
+                })()
+            timeout: "30s"
+        # Only the loop's own steps can be read here.
         output:
           key: "{{ LoopItem.day.key }}"
           status: "{{ Tasks['range'].status }}"
           error: "{{ Tasks['range'].error | default('') }}"
-          metrics: "{% if Tasks['range'].status == 'COMPLETED' and Tasks['range'].output %}{{ Tasks['range'].output.metrics | to_json }}{% else %}null{% endif %}"
-      timeout: "8m"
+          runs: "{% if Tasks['runs'].output %}{{ Tasks['runs'].output.data | to_json }}{% else %}[]{% endif %}"
+      timeout: "10m"
     - id: decide
       type: data.transform
       depends_on: [plan, noise, lead, episodes]
@@ -181,7 +214,7 @@ definition:
           "lead_status": "{{ Tasks.lead.status }}",
           "lead_error": {{ Tasks.lead.error | default("") | to_json }},
           "lead": {% if Tasks.lead.status == 'COMPLETED' and Tasks.lead.output %}{{ Tasks.lead.output.metrics | to_json }}{% else %}null{% endif %},
-          "episodes": {% if Tasks.episodes.output %}{{ Tasks.episodes.output.results | default([]) | to_json }}{% else %}[]{% endif %}}
+          "episodes": {% if Tasks.episodes.output %}{{ Tasks.episodes.output | to_json }}{% else %}[]{% endif %}}
         expression: |
           (function () {
             var p = data.plan, b = p.body, step = b.step;
@@ -226,23 +259,13 @@ definition:
             }
 
             // Episodes: runs of firing points, per series, on the days that fired.
+            // A for-each step's output is its list of iteration outputs (older engines wrap it in results).
+            var days = Array.isArray(data.episodes) ? data.episodes : ((data.episodes || {}).results || []);
             var eps = [], failed = [];
-            (data.episodes || []).forEach(function (d) {
+            days.forEach(function (d) {
               if (d.status !== "COMPLETED") { failed.push(d.key); return; }
-              var m = typeof d.metrics === "string" ? JSON.parse(d.metrics || "null") : d.metrics;
-              (m || []).forEach(function (q) {
-                (q.payload || []).forEach(function (r) {
-                  var start = null, last = null;
-                  (r.timestamps || []).forEach(function (t, i) {
-                    t = ts(t);
-                    if (!(Number(r.values[i]) > 0)) return;
-                    if (start !== null && t - last > step) { eps.push({ s: start, e: last, l: r.metric }); start = null; }
-                    if (start === null) start = t;
-                    last = t;
-                  });
-                  if (start !== null) eps.push({ s: start, e: last, l: r.metric });
-                });
-              });
+              var runs = typeof d.runs === "string" ? JSON.parse(d.runs || "[]") : d.runs;
+              (runs || []).forEach(function (e) { eps.push(e); });
             });
             if (failed.length) return answer("query_refused", "Not measured: the metrics store refused the firing list for " + failed.length + " day(s).");
             // A day queried on two adjacent windows can split one firing at midnight: join them.
@@ -298,6 +321,7 @@ definition:
           verdict: "{{ LoopItem.r.verdict }}"
           sentence: "{{ LoopItem.r.sentence }}"
       timeout: "1m"
-  output:
-    result: "{{ Tasks.decide.output.data | to_json }}"
+  # No output on purpose: the run's result is then every step's output by step id, the only place
+  # a for-each step's list is kept, which is where detail_from finds proof's sentence. The answer is
+  # decide.data (verdict, reason, lead_minutes, episodes); the sentence is proof[0].sentence.
   timeout: "25m"

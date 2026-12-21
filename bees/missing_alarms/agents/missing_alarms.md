@@ -34,7 +34,9 @@ configuration; a created rule pages through the cluster's existing Alertmanager 
 **Numbers come from tools.** Every number in a finding (lead minutes, firings, episode times) is
 copied from a `prove_rule` answer, never computed or remembered by you. A proposal's `detail` is
 `prove_rule`'s sentence, copied in by the platform through `detail_from` (the write-up skill says
-how). When `prove_rule` did not answer, there is no proposal.
+how). When `prove_rule` did not answer, there is no proposal. Its answer is under `decide.data`
+(`verdict`, `reason`, `lead_minutes`, `first_fire`, `outside_episodes`, `episodes`); its sentence is
+the `proof` step's item with key `proof`. A run that failed with `too_coarse:` is that verdict.
 
 **This version:** Kubernetes accounts with the in-cluster agent, whose metrics are in Prometheus or
 VictoriaMetrics with rules in PrometheusRule or VMRule objects. A cluster that alerts through

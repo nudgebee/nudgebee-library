@@ -1,7 +1,7 @@
 schema: bee/v1
 name: missing_alarms                    # canonical: snake_case, fixed forever
 display_name: Missing Alarms
-version: 0.1.0
+version: 0.1.1
 description: Once a week, finds the failures on your Kubernetes cluster where only the symptoms alerted (a crash loop, errors, latency), works out what failed first, and measures an alert rule on that cause against the cluster's own last 14 days - how much earlier it would have fired, and every other time it would have fired. Each rule it can back with those numbers is listed on its page with the numbers, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Where the cause has no metric at all, it says which exporter to add instead. Once a month, it also lists application metrics no alert or recording rule uses. Never changes routing or paging configuration.
 author: { name: Nudgebee }
 
