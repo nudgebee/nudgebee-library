@@ -17,15 +17,13 @@ Finds the alarms your Kubernetes cluster is missing, from the failures it alread
    `remove <alert>` turns it off again.
 5. Where the failure has no metric at all (a database with no exporter), says which exporter to
    install instead of proposing a rule.
-6. Once a month, lists application metrics that no alert or recording rule uses, and proposes
-   measured rules for the important ones. One with no recent failure to measure against is listed
-   as suggested, not proven.
 
 Open proposals are measured again each week; one that no longer holds is closed.
 
 Before installing:
 - The account is a Kubernetes cluster with the Nudgebee agent, its metrics in Prometheus or
-  VictoriaMetrics, and its rules in PrometheusRule (or VMRule) objects.
+  VictoriaMetrics, and its rules in PrometheusRule or VMRule objects, or in rule-file ConfigMaps
+  that vmalert or Prometheus mount.
 - Keep `create_rule` on ask: it is the only step that changes the cluster.
 
 What a created rule does: it is written into the cluster's Prometheus rules with the alert name,
@@ -33,5 +31,6 @@ expression, `for` and severity (critical or warning) you approved, and pages thr
 Alertmanager routes (it carries only a severity label, so it takes the default route). Nothing else
 changes: no routing, receivers or paging configuration.
 
-Limits in this version: Kubernetes only (no cloud alarms); clusters that alert through vmalert with
-rules in ConfigMaps are not supported; it proposes new rules and never tunes existing ones.
+Limits in this version: Kubernetes only (no cloud alarms). It works only from alerts the cluster
+actually sent: it never goes looking for metrics without a rule. It proposes new rules and never
+tunes existing ones.

@@ -1,6 +1,6 @@
 ---
 name: write-up
-description: The plan's shape, how each outcome becomes a finding (proposal, suggested rule, missing signal, created rule), the weekly re-proof of open proposals, and chat create and remove. Use on every run.
+description: The plan's shape, how each outcome becomes a finding (proposal, missing signal, created rule), the weekly re-proof of open proposals, and chat create and remove. Use on every run.
 ---
 # Findings, plan, create and remove
 
@@ -12,20 +12,18 @@ description: The plan's shape, how each outcome becomes a finding (proposal, sug
  "open": [{"t": "<namespace>/<workload>", "c": "missing_alarm:<signal>", "ti": "<title>",
            "alert": "...", "expr": "...", "for": "2m", "sev": "warning", "step": 60,
            "ns": "<case namespace>", "series": "{\"namespace\": \"...\"}", "det": "<detection time>",
-           "kind": "proven|suggested", "wf": "<prove_rule workflow id>", "ex": "<prove_rule execution id>",
+           "wf": "<prove_rule workflow id>", "ex": "<prove_rule execution id>",
            "at": "YYYY-MM-DD"}],
  "signals": [{"t": "<namespace>/<workload>", "c": "missing_signal:<technology>", "ti": "...", "d": "<detail>", "at": "YYYY-MM-DD"}],
  "created": [{"t": "...", "c": "...", "alert": "...", "rule_id": "...", "at": "YYYY-MM-DD", "sweeps": 0}],
- "declined": [{"t": "...", "c": "..."}],
- "metrics_seen": ["<metric name>"]}
+ "declined": [{"t": "...", "c": "..."}]}
 ```
-Caps: `queue` 20, `decided` 200, `open` 10, `signals` 10, `created` 20, `declined` 50,
-`metrics_seen` 200; oldest out first. `<signal>` is a short snake_case name of the failure mode,
+Caps: `queue` 20, `decided` 200, `open` 10, `signals` 10, `created` 20, `declined` 50; oldest out first. `<signal>` is a short snake_case name of the failure mode,
 e.g. `dependency_replicas_zero`; a target and check, once written, never change (a different one is
 a different finding).
 
 ## Findings, one per open item, every sweep
-- **Proposal** (`open`, `kind: proven`): `target` and `check` from the entry, `severity` `warning`,
+- **Proposal** (`open`): `target` and `check` from the entry, `severity` `warning`,
   `title` e.g. `No alert when payments-api is at zero while checkout runs`,
   `detail_from` = `{"workflow_id": <wf>, "execution_id": <ex>, "key": "proof", "key_field": "key",
   "field": "sentence"}` (the platform copies `prove_rule`'s sentence in; write a one-line `detail`
@@ -33,8 +31,6 @@ a different finding).
   `minutes`, `next` `review`, `fix` = `In chat: create <target> <check>`, `fix_code` = the rule as a
   PrometheusRule entry (alert, expr, for, labels.severity), `evidence` = each body tried with its
   verdict and the case's event id and detection time.
-- **Suggested, not proven** (`kind: suggested`): the same, `severity` `info`, the title starts
-  `Suggested:`, no `value`.
 - **Missing signal** (`signals`): `severity` `info`, `title` e.g. `orders-db has no Postgres metrics`,
   `detail` = what failed, which metric would have shown it (e.g. `pg_stat_activity_count` against
   `pg_settings_max_connections` from postgres_exporter), and that none was found under the
@@ -49,8 +45,7 @@ judge; never call them false alarms.
 ## Weekly re-proof (from_incidents sweep)
 Re-prove at most 3 `open` entries, oldest `at` first, with `prove_rule` and the entry's own body,
 case and detection time:
-- still `proven` (or `not_proven` with "no failure to measure it against" for a suggested one):
-  keep it; new `wf`, `ex` and `at`;
+- still `proven`: keep it; new `wf`, `ex` and `at`;
 - now fires too often, or did not fire before the failure: drop it from `open`, no finding (the page
   shows it closed), and say why in the summary;
 - `query_refused` or `too_large`: keep the entry, put `{target, check, reason}` in `skipped`.
@@ -61,7 +56,7 @@ Entries not re-proved this week keep their `wf` and `ex`: the finding copies the
 1. Find the entry in `open` (the plan in the run message). A proposal made by a run by hand is not
    in the plan: then take the body and case from that finding as the person gives it or as its
    `fix_code` and evidence show it (alert, expr, for, severity, case namespace, case series,
-   detection time), and say you did. `kind: suggested`, or no body and detection time to be had:
+   detection time), and say you did. No body and detection time to be had:
    say a rule is created only from a proven proposal, and stop. `create_rule` measures the rule
    again before it creates anything, so a body that no longer holds is not created.
 2. Run `create_rule` with the entry's `alert`, `expr`, `for`, `sev` as `severity`, `step`, `ns` as

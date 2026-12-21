@@ -1,13 +1,18 @@
 ---
 name: cases
-description: The weekly from_incidents sweep and a chat run for one incident - pick failures where only symptoms alerted, find the cause-side signal, check no alarm already covers it, write candidate rules and measure them with prove_rule. Use for every case.
+description: The weekly from_incidents sweep and a chat run for one incident - from the alerts actually received, pick failures where only symptoms alerted, find the cause-side signal, check no alarm already covers it, write candidate rules and measure them with prove_rule. Use for every case.
 ---
 # From a failure to a measured rule
 
-## 1. List the week's symptom alerts
+Everything starts from alerts the cluster actually sent (events Nudgebee received). Never start
+from the metrics that exist, or from rules that could be written: a case is a failure that already
+happened and was alerted late.
+
+## 1. List the week's alerts
 One `aggregate_events` call: the last 7 days, `finding_type` issue, grouped by `aggregation_key`,
-`subject_namespace` and `subject_owner`. No rows: the week was quiet; answer `verdict: none` now
-(only the open proposals' re-proof still runs, from the write-up skill).
+`subject_namespace` and `subject_owner` (each row has a count, `first_seen` and `last_seen`). No
+rows: the week was quiet; answer `verdict: none` now (only the open proposals' re-proof still runs,
+from the write-up skill).
 
 A **symptom** alert is about the service that suffered: crash loop, restarts, OOM kill of the
 service's own pods, error rate, latency, failed probes, replicas not available, rollout stuck,
@@ -16,17 +21,29 @@ another workload, a node, a volume, a certificate) or about a change (a scale, a
 change). An event Nudgebee grouped as a duplicate or suppressed still counts as alerted.
 
 ## 2. Pick the cases
-A case is a failure where **every** alert of its incident or group is a symptom, and none is on the
-cause. For the most frequent symptom groups (at most 10 a run, those already in the plan's `queue`
-first, skipping events in the plan's `decided`), read the incident with
-`get_event_incident_assembly` and the investigation with `get_event_by_id`. Decide from them:
+A case is **one failure with a start**, where every alert received around it is a symptom and none is
+on the cause. Shortlist symptom groups (at most 10 a run; the plan's `queue` first; skip events in
+the plan's `decided`), and leave out:
+- **chronic groups**: firing all week (`first_seen` 6 days or more back and `last_seen` within the
+  last day). They need tuning or a fix, not a new alarm;
+- **gone or one-off workloads**: a namespace or workload that no longer exists (`kubectl_execute`),
+  test and scenario namespaces whose workloads lived under a day;
+- groups whose alert is itself cause-side.
+Rank the rest by priority, then by fewest events (a real failure, not a flapping alert).
+
+For each shortlisted group, take its **first** event of the failure and read it with
+`get_event_by_id` (its investigation, insights and evidence). Then read what else was received
+around it: `get_event_incident_assembly` when it answers; when it is refused or empty, one
+`list_events` on the same namespace from 6 hours before to 1 hour after that event, every
+`nb_status`. From these, decide:
 - the **detection time**: the earliest `starts_at` among the symptom alerts of this failure on the
-  affected workload, read with `list_events` over the 6 hours before the alert you started from
-  (RFC 3339, copied from the tool, never estimated). A later alert of the same failure is not the
-  detection time: it inflates the lead;
+  affected workload (RFC 3339, copied from the tool, never estimated). A later alert of the same
+  failure is not the detection time: it inflates the lead;
 - the **cause resource** (`<namespace>/<workload>` or the dependency's name), with the sentence of
   the investigation that names it. A cause on the same workload (its own memory, its own disk) is
   allowed; a cause in another account is out (decide `out_of_scope`);
+- **alerted already**: an event received in that window on the cause resource (namespace and name)
+  or of the cause's failure mode means an alarm existed: decide `alarm_existed`, name it;
 - no cause named, or two causes equally likely: decide `unclear` and move on.
 Cases you read but did not take to proof go to `queue` (oldest first, at most 20); the first one
 goes on to step 3. One case a run.

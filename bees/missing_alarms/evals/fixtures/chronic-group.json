@@ -1,0 +1,8 @@
+{
+  "trigger": "schedule",
+  "evidence": "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved.",
+  "context": {
+    "aggregate": "image_pull_backoff_reporter on shop/e2e-rag: 982 events, first_seen 7 days ago, last_seen 1 minute ago; no other group",
+    "workload": "shop/e2e-rag has no running pods (a one-off test workload)"
+  }
+}

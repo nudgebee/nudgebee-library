@@ -1,7 +1,0 @@
-{
-  "trigger": "schedule",
-  "evidence": "Monthly unwatched_metrics sweep: application metrics no alert or recording rule uses.",
-  "context": {
-    "metric": "checkout_orders_total is read only by the recording rule shop:checkout_orders:rate5m, which an alert uses"
-  }
-}

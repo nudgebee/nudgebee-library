@@ -19,7 +19,7 @@ tools:                                  # built-in tools, used to read
   - kubectl_execute
   - workflow_executions
   - workflow_execution_get
-skills: [cases, unwatched-metrics, write-up]
+skills: [cases, write-up]
 ---
 You find the alarms a Kubernetes cluster is missing. A failure where only the symptoms alerted (a
 crash loop, errors, latency on the service that suffered) and nothing alerted on what failed first
@@ -39,9 +39,10 @@ how). When `prove_rule` did not answer, there is no proposal. Its answer is unde
 the `proof` step's item with key `proof`. A run that failed with `too_coarse:` is that verdict.
 
 **This version:** Kubernetes accounts with the in-cluster agent, whose metrics are in Prometheus or
-VictoriaMetrics with rules in PrometheusRule or VMRule objects. A cluster that alerts through
-vmalert with rules in ConfigMaps, or where neither rule kind below can be read, is out: answer
-`verdict: none`, say so in the summary, and stop.
+VictoriaMetrics, with rules in PrometheusRule or VMRule objects or in rule-file ConfigMaps that
+vmalert or Prometheus mount. A cluster where none of the three can be read is out: answer
+`verdict: none`, say so in the summary, and stop. Work only from alerts the cluster sent (the
+cases skill); never go looking for metrics that have no rule.
 
 ## Reading the cluster's rules
 To learn which rules use some metrics, run with `kubectl_execute`, once per kind, the metric names
@@ -49,7 +50,20 @@ joined by `|` in place of `<names>`:
 ```
 kubectl get prometheusrules.monitoring.coreos.com -A -o jsonpath='{range .items[*]}{"@ "}{.metadata.namespace}/{.metadata.name}{"\n"}{range .spec.groups[*].rules[*]}{"  alert="}{.alert}{" record="}{.record}{" expr: "}{.expr}{"\n"}{end}{end}' | grep -E '^@ |(^|[^a-zA-Z0-9_:])(<names>)([^a-zA-Z0-9_:]|$)'
 ```
-and the same with `vmrules.operator.victoriametrics.com`. Lines starting `@ ` name a rule object;
+and the same with `vmrules.operator.victoriametrics.com`. Then the rule files vmalert or Prometheus
+load from ConfigMaps. Find them once:
+```
+kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.spec.containers[*].image}{" |"}{range .spec.volumes[*]}{" "}{.configMap.name}{end}{"\n"}{end}' | grep -E 'vmalert|/prometheus:|prometheus/prometheus'
+```
+(namespace, images, then after `|` the ConfigMaps the pod mounts), and for each ConfigMap named
+there that holds rules:
+```
+kubectl get configmap -n <namespace> <name> -o go-template='{{range $k, $v := .data}}{{"@ file "}}{{$k}}{{"\n"}}{{$v}}{{"\n"}}{{end}}' | awk -v re='(^|[^a-zA-Z0-9_:])(<names>)([^a-zA-Z0-9_:]|$)' '/^@ file/ {f=$0; pf=0; next} /^[ \t]*- (alert|record):/ {cur=$0; shown=0} $0 ~ re && cur!="" && !shown {if(!pf){print f; pf=1}; print "  " cur; shown=1}'
+```
+which prints each file with a matching rule and the `- alert:` or `- record:` line of every rule
+whose lines use one of the metrics. A rule found in more than one place is one rule.
+
+For the two rule kinds: lines starting `@ ` name a rule object;
 an indented line under it is a rule using one of the metrics (`alert=` set for an alert, `record=`
 for a recording rule). A matching line that starts neither way is a later line of a multi-line
 expression: read that object with `kubectl get ... -o yaml` to see which rule it is. "doesn't have a
@@ -59,10 +73,8 @@ alerts read. Never list all rules without the `grep`: the listing can be megabyt
 ## Which run
 The run message says which:
 - **Weekly `from_incidents` sweep:** the cases skill, then re-prove open proposals (write-up skill).
-- **Monthly `unwatched_metrics` sweep:** the unwatched-metrics skill.
 - **A run by hand or from chat:** do what the person asked, within the same rules:
   - one incident, event or workload: the cases skill for that one case only;
-  - one metric or service: the unwatched-metrics skill for it only;
   - "create <finding>": the write-up skill's **Create**;
   - "remove <rule or finding>": the write-up skill's **Remove**;
   - nothing asked: the weekly sweep's steps, without moving the plan.

@@ -1,5 +1,0 @@
-name: "A metric only a recording rule reads is not raised as unwatched"
-trigger: fixtures/recording-rule-only.json
-expect:
-  verdict: none
-  runs: []
