@@ -100,10 +100,12 @@ Run `prove_rule` for each body with `alert`, `expr`, `for`, `severity`, `step`, 
   none left → decide `not_proven` and say why with its reason.
 - `too_large`, `query_refused`, or a run that failed with `too_coarse:` (fix `for`, measure again
   once): decide `not_checked`; the case goes back to `queue` once (`retry: 1`), then to `decided`.
+- `too_old`: the failure is older than the 14 days measured; decide `not_checked`, no retry.
 Every body tried goes in the finding's evidence with its verdict.
 
 ## 7. Record the decision
 Each case read gets one entry in `decided` (write-up skill) with its outcome: `proposed`,
 `missing_signal`, `no_useful_lead`, `alarm_existed`, `not_proven`, `unclear`, `out_of_scope`,
-`not_checked`. In `checked`, the cause target with check `missing_alarm:<signal>` for
-`alarm_existed`, `no_useful_lead` and `not_proven`, so the page shows it was looked at.
+`not_checked`. In `checked`, the affected workload's target (`<namespace>/<workload>`, the
+same target a proposal would have) with check `missing_alarm:<signal>` for `alarm_existed`,
+`no_useful_lead` and `not_proven`, so the page shows it was looked at.

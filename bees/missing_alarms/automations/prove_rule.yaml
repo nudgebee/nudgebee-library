@@ -17,11 +17,13 @@
 #   proven         with detection_time: fired before detection on the case's series, by at least
 #                  one step, and outside the case it fired at most 600 minutes and on at most 20
 #                  series on any day;
-#   not_proven     it did not fire before detection, fires too often, or (without detection_time)
-#                  there is no failure to measure it against;
+#   not_proven     it did not fire before detection, was already firing when the 6-hour lead window
+#                  opened, fires too often, or (without detection_time) there is no failure to
+#                  measure it against;
 #   too_coarse     `for` is under 2 steps or not a whole number of steps: the run fails at its
 #                  first step with an error that starts "too_coarse:";
 #   too_large      a day's answer holds over 500 firing series: too many to judge;
+#   too_old        the failure is older than the 14 days measured (13 days, so its window fits);
 #   query_refused  the store refused or failed a query.
 # The sentence (step proof, key "proof", field sentence) states the rule body and the numbers; the
 # task agent's finding copies it word for word with detail_from. The answer is decide.data.
@@ -63,6 +65,20 @@ definition:
             var expr = String(data.expr || "").trim(), alert = String(data.alert || "").trim();
             if (!/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(alert)) throw new Error("alert must be letters, digits and _ starting with a letter");
             if (!expr || expr.length > 4000) throw new Error("expr must be 1 to 4000 characters");
+            // What is measured must be one expression, the one that ships: balanced brackets outside
+            // strings, no comment.
+            (function () {
+              var depth = { "(": 0, "[": 0, "{": 0 }, close = { ")": "(", "]": "[", "}": "{" }, q = null;
+              for (var i = 0; i < expr.length; i++) {
+                var c = expr[i];
+                if (q) { if (c === "\\") i++; else if (c === q) q = null; continue; }
+                if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+                if (c === "#") throw new Error("expr must not hold a # comment");
+                if (depth[c] !== undefined) depth[c]++;
+                if (close[c]) { if (--depth[close[c]] < 0) throw new Error("expr has an unbalanced " + c); }
+              }
+              if (q || depth["("] || depth["["] || depth["{"]) throw new Error("expr has an unclosed bracket or string");
+            })();
             var sev = String(data.severity || "warning").toLowerCase();
             if (sev !== "critical" && sev !== "warning") throw new Error("severity must be critical or warning");
             var step = Number(data.step) || 60, f = secs(data["for"]);
@@ -204,6 +220,9 @@ definition:
     - id: decide
       type: data.transform
       depends_on: [plan, noise, lead, episodes]
+      # A for-each with no items is skipped, and a skipped step skips every step after it unless it
+      # has an if: this one must always run, so every run answers a verdict.
+      if: "true"
       params:
         scriptType: javascript
         input: >-
@@ -245,6 +264,7 @@ definition:
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
               return r;
             }
+            if (p.det !== null && p.det < p.end_unix - 13 * 86400) return answer("too_old", "Not measured: the failure (" + hm(p.det) + ") is older than the 14 days measured; a new failure is needed to measure it again.");
             if (data.noise_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the 14-day noise queries (" + String(data.noise_error).slice(0, 200) + ").");
             var bigDay = null;
             Object.keys(data.fired).forEach(function (k) { if (data.fired[k].series > 500) bigDay = k; });
@@ -282,10 +302,11 @@ definition:
               var j = joined.filter(function (x) { return JSON.stringify(x.l) === JSON.stringify(e.l) && e.s - x.e <= step; })[0];
               if (j) { j.e = Math.max(j.e, e.e); } else joined.push({ s: e.s, e: e.e, l: e.l });
             });
-            // The case's own firing: on its series, running at or before detection and ending within an hour after.
+            // The case's own firing: on its series, starting in the 6 hours before detection. It may run on
+            // while the failure lasts. A firing that started earlier is not this failure's: it counts.
             var outside = joined.filter(function (e) {
               if (p.det === null) return true;
-              return !(isCase(e.l) && e.s <= p.det && e.e >= p.det - 6 * 3600);
+              return !(isCase(e.l) && e.s > p.det - 6 * 3600 && e.s <= p.det);
             });
             var tooMany = Object.keys(data.fired).filter(function (k) { return data.fired[k].series > 20; });
             var perDay = {};
@@ -303,8 +324,11 @@ definition:
             var extra = { lead_minutes: leadSec === null ? null : mins(leadSec), first_fire: firstFire === null ? "" : hm(firstFire),
                           outside_episodes: outside.length, worst_day_minutes: Math.round(worst), episodes: list };
             if (tooMany.length) return answer("not_proven", "Fires too often: on more than 20 series in one day in the last 14 days.", extra);
-            if (worst > 600) return answer("not_proven", "Fires too often: " + Math.round(worst) + " minutes in one day outside this failure; " + epText + ".", extra);
+            if (worst > 600) return answer("not_proven", "Fires too often: " + Math.round(worst) + " minutes of firing outside this failure, from firings that started on one day; " + epText + ".", extra);
             if (p.det === null) return answer("not_proven", "Not proven: there is no failure to measure it against; " + epText + ".", extra);
+            // Firing already when the 6-hour lead window opens: the rule is on before the failure began,
+            // so its lead says nothing.
+            if (firstFire !== null && firstFire <= Date.parse(p.lead.start) / 1000 + step) return answer("not_proven", "Not proven: on the failure's series it was already firing 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
             if (leadSec === null) return answer("not_proven", "Not proven: it did not fire in the 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
             if (leadSec < step) return answer("not_proven", "No useful lead: it first fired at " + hm(firstFire) + ", under one step before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
             return answer("proven", "Measured on this account's metrics, evaluated every " + step + "s: it would have fired at " + hm(firstFire) + ", " + mins(leadSec) + " min before the failure was first alerted (" + hm(p.det) + "); " + epText + ". Other firings may be real; each is listed for a person to judge.", extra);

@@ -93,9 +93,9 @@ Cases you did not reach wait in the plan's `queue`.
 ## How to answer
 End with a ```json block. All fields are required, and `evidence` is never omitted:
 ```json
-{"summary": "1 rule proposed (shop/checkout: dependency at zero, fires 5.9 min earlier); 3 cases had an alarm; 1 waits",
+{"summary": "1 rule proposed (shop/checkout: dependency at zero); 3 cases had an alarm; 1 waits",
  "verdict": "proposed",
- "evidence": [{"claim": "PaymentsApiDownWhileUsed would have fired 5.9 min before the first alert", "source": "prove_rule 0b1c…"}],
+ "evidence": [{"claim": "PaymentsApiDownWhileUsed is proven on the checkout failure", "source": "prove_rule 0b1c…"}],
  "checked": [...], "skipped": [...], "findings": [...], "notes": [...], "plan": {...}}
 ```
 `verdict`: `proposed` when this run proposed at least one new rule; `partial` when a case or re-proof

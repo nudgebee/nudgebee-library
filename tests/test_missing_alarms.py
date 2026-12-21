@@ -20,7 +20,11 @@ class MissingAlarmsProofTest(unittest.TestCase):
         create = load("create_rule")["definition"]
         prove_ids = [t["id"] for t in prove["tasks"]]
         self.assertEqual(create["tasks"][: len(prove_ids)], prove["tasks"])
-        self.assertEqual([t["type"] for t in create["tasks"][len(prove_ids):]], ["alerts.create_rule"])
+        rest = create["tasks"][len(prove_ids):]
+        self.assertEqual([t["type"] for t in rest], ["data.transform", "alerts.create_rule"])
+        # What ships is what was measured.
+        for key in ("alert", "expr", "for", "severity"):
+            self.assertIn("Tasks.decide.output.data.body.", rest[1]["params"][key], key)
 
     def test_create_rule_takes_every_input_prove_rule_reads(self):
         prove = {i["id"]: i for i in load("prove_rule")["definition"]["inputs"]}
@@ -31,8 +35,14 @@ class MissingAlarmsProofTest(unittest.TestCase):
             if not create[name].get("required"):
                 self.assertEqual(create[name].get("default"), spec.get("default"), name)
 
-    def test_create_rule_asks_everywhere(self):
-        self.assertEqual(load("create_rule")["mode"], {"prod": "ask", "non_prod": "ask"})
+    def test_changes_ask_everywhere(self):
+        for name in ("create_rule", "remove_rule"):
+            self.assertEqual(load(name)["mode"], {"prod": "ask", "non_prod": "ask"}, name)
+
+    def test_the_verdict_step_always_runs(self):
+        # An empty for-each is skipped, and a skipped step skips every later step without an if.
+        decide = [t for t in load("prove_rule")["definition"]["tasks"] if t["id"] == "decide"][0]
+        self.assertEqual(decide.get("if"), "true")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ Before installing:
 - The account is a Kubernetes cluster with the Nudgebee agent, its metrics in Prometheus or
   VictoriaMetrics, and its rules in PrometheusRule or VMRule objects, or in rule-file ConfigMaps
   that vmalert or Prometheus mount.
-- Keep `create_rule` on ask: it is the only step that changes the cluster.
+- Keep `create_rule` and `remove_rule` on ask: they are the only steps that change the cluster.
 
 What a created rule does: it is written into the cluster's Prometheus rules with the alert name,
 expression, `for` and severity (critical or warning) you approved, and pages through your existing
