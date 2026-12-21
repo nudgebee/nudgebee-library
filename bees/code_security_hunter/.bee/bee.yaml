@@ -1,7 +1,7 @@
 schema: bee/v1
 name: code_security_hunter               # canonical: snake_case, fixed forever
 display_name: Code Security Hunter
-version: 0.3.5
+version: 0.3.6
 description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. It checks each open flaw again and closes it once the code is fixed. It changes no code and never posts on the pull requests it reads.
 author: { name: Nudgebee }
 
@@ -33,8 +33,8 @@ settings:
   max_reviews:
     type: number
     title: Reviews a run
-    description: At most this many merged pull requests are reviewed in one run, 4 at most. A run starts every 3 hours, so 3 is up to 24 a day. Each review costs model tokens on top of the run's own budget.
-    default: 3
+    description: At most this many merged pull requests are reviewed in one run, 4 at most. A run starts every 3 hours, so 4 is up to 32 a day. Each review costs model tokens on top of the run's own budget.
+    default: 4
   suspects_model:
     type: string
     title: Model that looks for flaws
@@ -149,4 +149,4 @@ budget:
   # The task agent's own tokens. A review's tokens are not counted here, so max_reviews is what limits them.
   max_tokens_per_run: 400000
   max_runs_per_day: 12                   # every 3 hours, plus runs by hand
-  timeout: 35m                           # no review starts after 15 minutes; one can wait 10 for its result, which leaves 10 to judge and answer
+  timeout: 35m                           # no review starts after 15 minutes, or turn 25 when GitHub is limited; one can wait 10 for its result, which leaves 10 to judge and answer

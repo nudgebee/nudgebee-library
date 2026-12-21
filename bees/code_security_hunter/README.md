@@ -6,7 +6,7 @@ still open:
 1. Every 3 hours, lists what was merged into the default branch since the last run. Docs, tests, styles, lock files and
    dependency updates are left out, and the rest is ranked by risk: sign-in, permissions and tenants first, then code
    where a request reaches a database, a shell, a file or another server.
-2. Has the code agent review the riskiest, 3 a run by default. It looks for the places most
+2. Has the code agent review the riskiest, 4 a run by default. It looks for the places most
    likely to be wrong, follows them to the check that should guard them, and checks each suspect on its own.
 3. Reads what came back against the default branch. A flaw is listed only when it can say who could use it, with what
    input, which check is missing, and what they reach.
@@ -28,7 +28,7 @@ It changes no code: it opens no pull request and posts nothing on the ones it re
   the ticket project; with a GitLab ticket project, don't limit it. It can't check whether a GitLab project is public.
 - **Limiting its GitHub connection to some repositories** works, with less to go on: it can't read files there, only merged
   pull requests. It sees a flaw fixed when the fix comes in a merged pull request that changes one of the flaw's files. A fix
-  pushed straight to the branch, or made in another file or after the file was renamed, leaves the flaw open until a person dismisses it. It reviews at most 2 changes a run. It sees the
+  pushed straight to the branch, or made in another file or after the file was renamed, leaves the flaw open until a person dismisses it. It sees the
   100 most recently opened of the merged pull requests, which is enough for all but the busiest repositories.
 - `max_reviews` is the cost control. A review's tokens come on top of the run's own budget.
 
@@ -57,8 +57,8 @@ rules for its own review. Code Review reads the same file.
 
 ## Limits in this version
 - It reviews what is merged from the day it is installed (and the day before), not the code you already had.
-- Busy repositories merge more than it reads: 3 reviews a run is at most 24 a day. What waited 3 days without a review is
-  counted under "Not reviewed" on the dashboard.
+- Busy repositories merge more than it reads: 4 reviews a run is at most 32 a day. At most 20 changes wait for
+  the next run, the riskiest first. One that finds no place, or waited 3 days, is counted under "Not reviewed" on the dashboard.
 - It doesn't find everything, and two reviews of the same change can differ. An empty list doesn't mean the code is safe.
 - Pull requests from forks are counted, not reviewed.
 - The list holds 10 open flaws, not counting dismissed ones. At 10 it stops reviewing until some are fixed.
