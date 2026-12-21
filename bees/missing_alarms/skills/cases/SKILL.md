@@ -20,8 +20,10 @@ A case is a failure where **every** alert of its incident or group is a symptom,
 cause. For the most frequent symptom groups (at most 10 a run, those already in the plan's `queue`
 first, skipping events in the plan's `decided`), read the incident with
 `get_event_incident_assembly` and the investigation with `get_event_by_id`. Decide from them:
-- the **detection time**: the earliest `starts_at` of the incident's alerts (RFC 3339, from the
-  tool, never estimated);
+- the **detection time**: the earliest `starts_at` among the symptom alerts of this failure on the
+  affected workload, read with `list_events` over the 6 hours before the alert you started from
+  (RFC 3339, copied from the tool, never estimated). A later alert of the same failure is not the
+  detection time: it inflates the lead;
 - the **cause resource** (`<namespace>/<workload>` or the dependency's name), with the sentence of
   the investigation that names it. A cause on the same workload (its own memory, its own disk) is
   allowed; a cause in another account is out (decide `out_of_scope`);

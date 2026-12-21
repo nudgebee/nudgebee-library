@@ -226,9 +226,16 @@ definition:
               if (keys.length === 0) return true;
               return keys.every(function (k) { return String((labels || {})[k]) === String(p.series[k]); });
             }
+            // The labels a person reads first: where it is and what, never the scrape plumbing.
+            var NOISE = /^(__name__|cluster|instance|job|endpoint|service|prometheus|otel_.*|container_id|uid|pod_template_hash)$/;
+            var FIRST = ["namespace", "deployment", "statefulset", "daemonset", "job_name", "pod", "container"];
             function lbl(labels) {
-              var l = labels || {}, keys = Object.keys(l).filter(function (k) { return k !== "__name__"; }).sort();
-              return "{" + keys.slice(0, 4).map(function (k) { return k + '="' + l[k] + '"'; }).join(", ") + (keys.length > 4 ? ", …" : "") + "}";
+              var l = labels || {}, keys = Object.keys(l).filter(function (k) { return !NOISE.test(k); });
+              keys.sort(function (a, c) {
+                var x = FIRST.indexOf(a), y = FIRST.indexOf(c);
+                return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || (a < c ? -1 : a > c ? 1 : 0);
+              });
+              return "{" + keys.slice(0, 3).map(function (k) { return k + '="' + l[k] + '"'; }).join(", ") + (keys.length > 3 ? ", …" : "") + "}";
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
