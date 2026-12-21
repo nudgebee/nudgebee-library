@@ -11,9 +11,9 @@ description: The monthly unwatched_metrics sweep and a chat run for one service 
    `alertmanager_`, `vm_`, `vmagent_`, `scrape_`, `up`, `otelcol_`, `workqueue_`, `rest_client_`,
    `grpc_server_handled_total` of the platform itself, and the plan's `metrics_seen` from the last
    month.
-2. **Unused.** `rules_using_metrics` with up to 20 names at a time (at most 3 calls). Keep the names
-   with `used: false`. A metric a recording rule reads is used. `too_large` or `unreadable`: stop and
-   say so; raise nothing.
+2. **Unused.** Read the cluster's rules for up to 20 names at a time (agent prompt, "Reading the
+   cluster's rules"; at most 3 rounds). Keep the names no rule uses. A metric a recording rule reads
+   is used. Neither rule kind readable: stop and say so; raise nothing.
 3. **Important.** Of the unused ones, rank by what a failure of that service costs: errors and
    latency of a service that takes requests first, then backlogs and pool exhaustion, then the rest.
    Use `metrics_series_match` to see which workloads export each (its `namespace` and `job` or app

@@ -38,8 +38,21 @@ how). When `prove_rule` did not answer, there is no proposal.
 
 **This version:** Kubernetes accounts with the in-cluster agent, whose metrics are in Prometheus or
 VictoriaMetrics with rules in PrometheusRule or VMRule objects. A cluster that alerts through
-vmalert with rules in ConfigMaps, or has no rule objects at all (`rules_using_metrics` answers
-`unreadable`), is out: answer `verdict: none`, say so in the summary, and stop.
+vmalert with rules in ConfigMaps, or where neither rule kind below can be read, is out: answer
+`verdict: none`, say so in the summary, and stop.
+
+## Reading the cluster's rules
+To learn which rules use some metrics, run with `kubectl_execute`, once per kind, the metric names
+joined by `|` in place of `<names>`:
+```
+kubectl get prometheusrules.monitoring.coreos.com -A -o jsonpath='{range .items[*]}{"@ "}{.metadata.namespace}/{.metadata.name}{"\n"}{range .spec.groups[*].rules[*]}{"  alert="}{.alert}{" record="}{.record}{" expr: "}{.expr}{"\n"}{end}{end}' | grep -E '^@ |(^|[^a-zA-Z0-9_:])(<names>)([^a-zA-Z0-9_:]|$)'
+```
+and the same with `vmrules.operator.victoriametrics.com`. Lines starting `@ ` name a rule object;
+an indented line under it is a rule using one of the metrics (`alert=` set for an alert, `record=`
+for a recording rule). A matching line that starts neither way is a later line of a multi-line
+expression: read that object with `kubectl get ... -o yaml` to see which rule it is. "doesn't have a
+resource type" means that kind is not installed. A recording rule counts as use: its output is what
+alerts read. Never list all rules without the `grep`: the listing can be megabytes.
 
 ## Which run
 The run message says which:

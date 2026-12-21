@@ -49,19 +49,19 @@ earlier: decide `no_useful_lead`, and name the change event that started it when
 
 ## 4. Did an alarm already exist?
 Before writing a rule, all three, on the signal's metric names and the cause resource:
-- `rules_using_metrics` with the metric names (the cluster's PrometheusRule and VMRule objects);
+- the cluster's rules that use the metric names (agent prompt, "Reading the cluster's rules");
 - `get_event_rules` with the cause's namespace;
 - `list_events` on the cause resource, matched on **namespace and name** (the same name runs in many
   namespaces), from 6 hours before to 1 hour after detection, with `nb_status` OPEN, RESOLVED,
   SUPPRESSED and DUPLICATE, leaving out the symptom alerts of the case.
 An alert rule on the metric that is about this failure mode, or an event of this failure mode on
 the cause resource in that window: decide `alarm_existed` and name the rule or event. A recording
-rule alone is not an alarm. `rules_using_metrics` answering `too_large`: say "rule objects too large
-to read" and decide `not_checked`; `unreadable`: the cluster is out of this version (agent prompt).
+rule alone is not an alarm. Neither rule kind readable: the cluster is out of this version (agent
+prompt).
 
 ## 5. The rule body
 - `alert`: PascalCase, what fails, e.g. `PaymentsApiDownWhileUsed`; not a name `get_event_rules`
-  or `rules_using_metrics` shows on the account (`create_rule` refuses a name that exists).
+  shows on the account (`create_rule` refuses a name that exists).
 - `expr`: the rule that ships, fleet-wide where it makes sense (no pinning to the case's pod or
   namespace unless the failure mode is that workload's), labels in its answer that name the
   workload (`namespace`, and the workload label). Measured unchanged: never measure one expression
