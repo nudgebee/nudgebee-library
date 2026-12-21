@@ -110,7 +110,8 @@ definition:
       depends_on: [plan]
       failure_policy: { action: continue }
       params:
-        query: "{{ Tasks.plan.output.data.fire }}"
+        queries:
+          query: "{{ Tasks.plan.output.data.fire }}"
         start_time: "{{ Tasks.plan.output.data.lead.start }}"
         end_time: "{{ Tasks.plan.output.data.lead.end }}"
         step_interval: "{{ Tasks.plan.output.data.body.step }}"
@@ -155,7 +156,8 @@ definition:
             type: observability.metrics
             failure_policy: { action: continue }
             params:
-              query: "{{ Tasks.plan.output.data.fire }}"
+              queries:
+                query: "{{ Tasks.plan.output.data.fire }}"
               start_time: "{{ LoopItem.day.start }}"
               end_time: "{{ LoopItem.day.end }}"
               step_interval: "{{ Tasks.plan.output.data.body.step }}"
