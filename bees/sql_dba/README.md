@@ -66,6 +66,12 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **A large result is read, not cut** (0.17.0). When a query's result is too large to show, the
+  platform saves it to a workspace file; the task agent now reads that file with `shell_execute`
+  (`jq`, `grep`, `head`, `python3`) instead of working from the part that fit. The shell is only
+  for reading those files: it writes none, and every database, log and cloud read still goes
+  through its own tool.
+
 - **A fix pull request is in review on its own findings** (0.16.1). An ask now names the subjects
   it is about (`finding_subjects`, the same list as its plan entry), so the page shows those
   patterns, queries or statements as in review while the pull request waits for a person, and no
