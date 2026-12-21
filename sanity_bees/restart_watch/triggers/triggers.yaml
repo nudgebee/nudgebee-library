@@ -1,0 +1,7 @@
+triggers:
+  - type: schedule
+    params:
+      cron: "0 4 * * *"
+      evidence: "Daily restart check."
+    dedupe: "daily"
+    window: 24h
