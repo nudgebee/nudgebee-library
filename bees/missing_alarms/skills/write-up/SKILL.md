@@ -11,8 +11,7 @@ description: The plan's shape, how each outcome becomes a finding (proposal, mis
  "decided": [{"e": "<event id>", "o": "proposed|missing_signal|no_useful_lead|alarm_existed|not_proven|unclear|out_of_scope|not_checked", "at": "YYYY-MM-DD"}],
  "open": [{"t": "<namespace>/<workload>", "c": "missing_alarm:<signal>", "ti": "<title>",
            "alert": "...", "expr": "...", "for": "2m", "sev": "warning", "step": 60,
-           "ns": "<case namespace>", "series": "{\"namespace\": \"...\"}", "w": "<failing workload>", "at_alert": "<starts_at of the alert the case started from>",
-           "e": "<the case's first event id>",
+           "series": "{\"namespace\": \"...\"}", "e": "<event id of the alert the case started from>",
            "wf": "<prove_rule workflow id>", "ex": "<prove_rule execution id>",
            "at": "YYYY-MM-DD"}],
  "signals": [{"t": "<namespace>/<workload>", "c": "missing_signal:<technology>", "ti": "...", "d": "<detail>", "at": "YYYY-MM-DD"}],
@@ -49,7 +48,7 @@ judge; never call them false alarms.
 
 ## Daily re-proof (from_incidents sweep)
 Re-prove at most 3 `open` entries, oldest `at` first, with `prove_rule` and the entry's own body,
-case, workload and alert time:
+case series and event id:
 - still `proven`: keep it; new `wf`, `ex` and `at`;
 - now fires too often, did not fire before the failure, or `too_old` (its failure is older than the
   14 days measured): drop it from `open`, put its target and check in `checked` (so the page shows
@@ -60,14 +59,11 @@ Entries not re-proved in this run keep their `wf` and `ex`: the finding copies t
 ## Chat: create
 "create <target> <check>" (or the alert or title of an open proposal):
 1. Find the entry in `open` (the plan in the run message). A proposal made by a run by hand is not
-   in the plan: then take its body (alert, expr, for, severity, case namespace, case series) from
-   that finding's `fix_code` and evidence, and say you did. Either way you need the case's **event
-   id**: read it with `get_event_by_id` for its workload (`subject_owner`) and `starts_at`; never a
-   time someone typed. No event id, or no body:
+   in the plan: then take its body (alert, expr, for, severity, case series) and the case's event id
+   from that finding's `fix_code` and evidence, and say you did. No event id, or no body:
    say a rule is created only from a proven proposal of a received alert, and stop.
-2. Run `create_rule` with that body, `step`, `case_namespace`, `case_series`, `case_workload`,
-   `alert_time`, `case_event_id`, a one-line `summary` and a `description` (what it means and what to check
-   first), and `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first,
+2. Run `create_rule` with that body, `step`, `case_series`, `case_event_id`, a one-line `summary`
+   and a `description` (what it means and what to check first), and `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first,
    then measures the rule again and creates exactly the body it measured, only if it still holds.
 3. Answer: it is waiting for approval (with the rule body in full: alert, expr, for, severity, the
    default Alertmanager route it pages through), or, once it ran, `result` `created` with

@@ -95,9 +95,9 @@ prompt).
 - At most 3 bodies (a longer `for`, a tighter threshold), each measured.
 
 ## 6. Measure
-Run `prove_rule` for each body with `alert`, `expr`, `for`, `severity`, `step`, `case_namespace`,
-`case_series`, `case_workload` (the failing workload) and `alert_time` (the `starts_at` of the
-alert you started from), in the same turn. Its `detection_time` and `detection_from` say which
+Run `prove_rule` for each body with `alert`, `expr`, `for`, `severity`, `step`, `case_series` and
+`case_event_id` (the event id of the alert you started from; the workload and time are read from it),
+in the same turn. Its `detection_time` and `detection_from` say which
 alert it measured the lead against. Its `verdict`:
 - `proven`: the proposal (write-up skill). Of several, the one with the fewest other firings, then
   the longest lead.
@@ -105,6 +105,9 @@ alert it measured the lead against. Its `verdict`:
   none left → decide `not_proven` and say why with its reason.
 - `too_large`, `query_refused`, or a run that failed with `too_coarse:` (fix `for`, measure again
   once): decide `not_checked`; the case goes back to `queue` once (`retry: 1`), then to `decided`.
+- a run that failed because the event was not found, or with `no_alert:`: the id is not a received
+  alert of this account. Take the id again from the tool that listed it; still refused: decide
+  `not_checked`, no proposal.
 - `too_old`: the failure is older than the 14 days measured; decide `not_checked`, no retry.
 Every body tried goes in the finding's evidence with its verdict.
 

@@ -10,18 +10,18 @@
 #   one step. Fleet-wide 7- and 14-day queries are refused by the store; one-day ones are not.
 # - Episodes: for each 24 hours that fired, on at most 20 series, a range query of FIRE over it
 #   gives each firing's start and length.
-# - Detection: the earliest alert received on the failing workload in the 24 h up to alert_time
-#   (events.group), never a time the task agent types; alert_time itself when none is earlier.
-# - Lead (with alert_time): a range query of FIRE over the 6 hours before detection; the
+# - Detection: case_event_id is read back as a received alert of this account; detection is the
+#   earliest alert on its workload in the 24 h up to it (events.group), or that alert itself. An
+#   id that is no such alert fails the run: a rule is only ever measured against a real alert.
+# - Lead: a range query of FIRE over the 6 hours before detection; the
 #   first firing of the case's series.
 #
 # Verdicts:
-#   proven         with alert_time: fired before detection on the case's series, by at least
+#   proven         fired before detection on the case's series, by at least
 #                  one step, and outside the case it fired at most 600 minutes and on at most 20
 #                  series on any day;
 #   not_proven     it did not fire before detection, was already firing when the 6-hour lead window
-#                  opened, fires too often, or (without alert_time) there is no failure to
-#                  measure it against;
+#                  opened, or fires too often;
 #   too_coarse     `for` is under 2 steps or not a whole number of steps: the run fails at its
 #                  first step with an error that starts "too_coarse:";
 #   too_large      a day's answer holds over 500 firing series: too many to judge;
@@ -45,37 +45,43 @@ definition:
     - { id: for, type: string, required: true, description: "The rule's for, e.g. 2m; a whole number of steps, at least 2" }
     - { id: severity, type: string, required: false, default: "warning", description: "critical or warning" }
     - { id: step, type: number, required: false, default: 60, description: "Evaluation interval in seconds" }
-    - { id: case_namespace, type: string, required: false, default: "", description: "Namespace of the failure the rule is for" }
-    - { id: case_series, type: string, required: false, default: "{}", description: "JSON object of the labels that pick the case's series in the rule's answer, e.g. {\"namespace\": \"shop\"}; empty picks by case_namespace" }
-    - { id: case_workload, type: string, required: false, default: "", description: "The workload that failed and alerted (its subject owner), in case_namespace" }
-    - { id: alert_time, type: string, required: false, default: "", description: "RFC 3339 start of a received alert of this failure on case_workload (the one the case started from); empty for a rule with no failure to measure against" }
+    - { id: case_series, type: string, required: false, default: "{}", description: "JSON object of the labels that pick the case's series in the rule's answer, e.g. {\"namespace\": \"shop\"}; empty picks by the alert's namespace" }
+    - { id: case_event_id, type: string, required: true, description: "Id of the received alert the case started from; its workload and start time are read from it, never typed" }
   triggers:
     - type: manual
   tasks:
-    # The failure's detection time is looked up, never typed: the earliest alert received on the
-    # failing workload in the 24 hours up to alert_time (events.group's window is whole days).
+    # The failure is a received alert, read by its id: an id that is not an alert of this account
+    # fails the run here, so nothing is measured or created without one.
+    - id: case
+      type: events.get_analysis
+      params:
+        event_id: "{{ Inputs.case_event_id }}"
+      timeout: "1m"
+    # Its detection time is looked up, never typed: the earliest alert received on the failing
+    # workload in the 24 hours up to that alert (events.group's window is whole days).
     - id: first
       type: events.group
+      depends_on: [case]
       failure_policy: { action: continue }
       params:
         group_by: "subject"
         filters:
           equals:
-            subject_namespace: ["{{ Inputs.case_namespace | default('') }}"]
-            subject_owner: ["{{ Inputs.case_workload | default('') }}"]
+            subject_namespace: ["{{ Tasks.case.output.event.subject_namespace }}"]
+            subject_owner: ["{{ Tasks.case.output.event.subject_owner }}"]
             finding_type: ["issue"]
         days: 1
-        end: "{{ Inputs.alert_time | default('') }}"
+        end: "{{ Tasks.case.output.event.starts_at }}"
         bucket: "day"
         limit: 20
       timeout: "1m"
     - id: plan
       type: data.transform
-      depends_on: [first]
+      depends_on: [case, first]
       params:
         scriptType: javascript
         input: >-
-          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.case_namespace | default("") | to_json }}, "series": {{ Inputs.case_series | default("{}") | to_json }}, "workload": {{ Inputs.case_workload | default("") | to_json }}, "alert_time": {{ Inputs.alert_time | default("") | to_json }}, "first_status": "{{ Tasks.first.status }}", "first": {% if Tasks.first.status == 'COMPLETED' and Tasks.first.output %}{{ Tasks.first.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
+          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "series": {{ Inputs.case_series | default("{}") | to_json }}, "event": {{ Tasks.case.output.event | to_json }}, "first_status": "{{ Tasks.first.status }}", "first": {% if Tasks.first.status == 'COMPLETED' and Tasks.first.output %}{{ Tasks.first.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
         expression: |
           (function () {
             function secs(d) {
@@ -109,20 +115,18 @@ definition:
             var series = {};
             try { series = JSON.parse(String(data.series || "{}")) || {}; } catch (e) { throw new Error("case_series must be a JSON object"); }
             if (typeof series !== "object" || Array.isArray(series)) throw new Error("case_series must be a JSON object");
-            if (Object.keys(series).length === 0 && data.ns) series = { namespace: String(data.ns) };
-            // Detection: the earliest alert on the failing workload in the 24 h up to alert_time, or
-            // alert_time itself when none is earlier or the events could not be read.
-            var det = NaN, detFrom = "", detAlert = "";
-            if (data.alert_time) {
-              det = Date.parse(String(data.alert_time)) / 1000;
-              if (isNaN(det)) throw new Error("alert_time must be RFC 3339");
-              if (!String(data.workload || "").trim()) throw new Error("case_workload is required with alert_time");
-              detFrom = data.first_status === "COMPLETED" ? "the alert it started from" : "the alert it started from (earlier alerts could not be read)";
-              (data.first || []).forEach(function (g) {
-                var t = Date.parse(String(g.first_seen || "")) / 1000;
-                if (!isNaN(t) && t < det) { det = t; detAlert = ((g.alertnames || [])[0] || ""); detFrom = "the first alert on " + data.ns + "/" + data.workload + (detAlert ? " (" + detAlert + ")" : ""); }
-              });
-            }
+            var ev = data.event || {}, ns = String(ev.subject_namespace || ""), owner = String(ev.subject_owner || "");
+            if (Object.keys(series).length === 0 && ns) series = { namespace: ns };
+            // Detection: the case's alert, or the earliest alert on its workload in the 24 h before it.
+            // An alert with no owner is matched to no other one.
+            var det = Date.parse(String(ev.starts_at || "")) / 1000;
+            if (!ev.id || isNaN(det)) throw new Error("no_alert: case_event_id is not a received alert of this account");
+            var detFrom = "the " + (ev.aggregation_key || "alert") + " alert on " + (ns ? ns + "/" : "") + (owner || ev.subject_name);
+            if (data.first_status !== "COMPLETED") detFrom += " (earlier alerts could not be read)";
+            if (ns && owner) (data.first || []).forEach(function (g) {
+              var t = Date.parse(String(g.first_seen || "")) / 1000, name = (g.alertnames || [])[0] || "";
+              if (!isNaN(t) && t < det) { det = t; detFrom = "the first alert on " + ns + "/" + owner + (name ? " (" + name + ")" : ""); }
+            });
             var body = { alert: alert, expr: expr, "for": String(data["for"]).trim(), severity: sev, step: step };
             // The run fails with this message; the task agent reads it as the verdict too_coarse.
             if (f < 2 * step || f % step !== 0) throw new Error("too_coarse: for must be a whole number of " + step + "s steps, at least 2");
@@ -132,11 +136,8 @@ definition:
             for (var k = 0; k < 14; k++) {
               queries["d" + (k < 10 ? "0" : "") + k] = "count_over_time((" + fire + ")[1d:" + step + "s]" + (k ? " offset " + k + "d" : "") + ")";
             }
-            // Without a failure the lead query still runs, over one step, so no step is skipped
-            // (a skipped step would skip every step after it); its answer is not read.
-            var le = isNaN(det) ? end : Math.floor(det / step) * step;
-            var lead = { start: iso(isNaN(det) ? le - step : le - 6 * 3600), end: iso(le) };
-            return { body: body, fire: fire, series: series, det: isNaN(det) ? null : det, det_from: detFrom, end_unix: end,
+            var le = Math.floor(det / step) * step, lead = { start: iso(le - 6 * 3600), end: iso(le) };
+            return { body: body, fire: fire, series: series, det: det, det_from: detFrom, end_unix: end,
                      end: iso(end), start: iso(end - 3600), queries: queries, lead: lead };
           })()
       timeout: "30s"
@@ -288,13 +289,13 @@ definition:
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
-              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", detection_time: p.det === null ? "" : new Date(p.det * 1000).toISOString(), detection_from: p.det_from || "" };
+              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", detection_time: new Date(p.det * 1000).toISOString(), detection_from: p.det_from || "" };
               for (var k in (extra || {})) r[k] = extra[k];
               var text = "Rule " + rule + ". " + why;
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
               return r;
             }
-            if (p.det !== null && p.det < p.end_unix - 13 * 86400) return answer("too_old", "Not measured: the failure (" + hm(p.det) + ") is older than the 14 days measured; a new failure is needed to measure it again.");
+            if (p.det < p.end_unix - 13 * 86400) return answer("too_old", "Not measured: the failure (" + hm(p.det) + ") is older than the 14 days measured; a new failure is needed to measure it again.");
             if (data.noise_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the 14-day noise queries (" + String(data.noise_error).slice(0, 200) + ").");
             var bigDay = null;
             Object.keys(data.fired).forEach(function (k) { if (data.fired[k].series > 500) bigDay = k; });
@@ -302,18 +303,16 @@ definition:
 
             // Lead: the first firing of the case's series in the 6 hours before detection.
             var leadSec = null, firstFire = null;
-            if (p.det !== null) {
-              if (data.lead_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the lead query (" + String(data.lead_error).slice(0, 200) + ").");
-              (data.lead || []).forEach(function (q) {
-                (q.payload || []).forEach(function (r) {
-                  if (!isCase(r.metric)) return;
-                  (r.timestamps || []).forEach(function (t, i) {
-                    if (Number(r.values[i]) > 0 && (firstFire === null || ts(t) < firstFire)) firstFire = ts(t);
-                  });
+            if (data.lead_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the lead query (" + String(data.lead_error).slice(0, 200) + ").");
+            (data.lead || []).forEach(function (q) {
+              (q.payload || []).forEach(function (r) {
+                if (!isCase(r.metric)) return;
+                (r.timestamps || []).forEach(function (t, i) {
+                  if (Number(r.values[i]) > 0 && (firstFire === null || ts(t) < firstFire)) firstFire = ts(t);
                 });
               });
-              if (firstFire !== null) leadSec = p.det - firstFire;
-            }
+            });
+            if (firstFire !== null) leadSec = p.det - firstFire;
 
             // Episodes: runs of firing points, per series, on the days that fired.
             // A for-each step's output is its list of iteration outputs (older engines wrap it in results).
@@ -335,7 +334,6 @@ definition:
             // The case's own firing: on its series, starting in the 6 hours before detection. It may run on
             // while the failure lasts. A firing that started earlier is not this failure's: it counts.
             var outside = joined.filter(function (e) {
-              if (p.det === null) return true;
               return !(isCase(e.l) && e.s > p.det - 6 * 3600 && e.s <= p.det);
             });
             var tooMany = Object.keys(data.fired).filter(function (k) { return data.fired[k].series > 20; });
@@ -355,7 +353,6 @@ definition:
                           outside_episodes: outside.length, worst_day_minutes: Math.round(worst), episodes: list };
             if (tooMany.length) return answer("not_proven", "Fires too often: on more than 20 series in one day in the last 14 days.", extra);
             if (worst > 600) return answer("not_proven", "Fires too often: " + Math.round(worst) + " minutes of firing outside this failure, from firings that started on one day; " + epText + ".", extra);
-            if (p.det === null) return answer("not_proven", "Not proven: there is no failure to measure it against; " + epText + ".", extra);
             // Firing already when the 6-hour lead window opens: the rule is on before the failure began,
             // so its lead says nothing.
             if (firstFire !== null && firstFire <= Date.parse(p.lead.start) / 1000 + step) return answer("not_proven", "Not proven: on the failure's series it was already firing 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);

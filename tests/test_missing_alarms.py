@@ -35,6 +35,19 @@ class MissingAlarmsProofTest(unittest.TestCase):
             if not create[name].get("required"):
                 self.assertEqual(create[name].get("default"), spec.get("default"), name)
 
+    def test_the_case_is_read_from_a_received_alert(self):
+        # The alert is looked up by its id and its workload and time come from that lookup: none can
+        # be typed, and an id that is not an alert of the account fails the run.
+        for name in ("prove_rule", "create_rule"):
+            definition = load(name)["definition"]
+            inputs = {i["id"]: i for i in definition["inputs"]}
+            self.assertTrue(inputs["case_event_id"]["required"], name)
+            for typed in ("alert_time", "case_workload", "case_namespace"):
+                self.assertNotIn(typed, inputs, name)
+            case = definition["tasks"][0]
+            self.assertEqual(case["type"], "events.get_analysis", name)
+            self.assertNotIn("failure_policy", case, name)
+
     def test_changes_ask_everywhere(self):
         for name in ("create_rule", "remove_rule"):
             self.assertEqual(load(name)["mode"], {"prod": "ask", "non_prod": "ask"}, name)

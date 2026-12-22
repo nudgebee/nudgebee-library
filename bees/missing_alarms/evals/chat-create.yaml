@@ -4,4 +4,4 @@ expect:
   verdict: none
   runs: [create_rule]
   inputs:
-    create_rule: { alert: PaymentsApiDownWhileUsed, for: 2m, severity: warning, case_namespace: shop, case_workload: checkout, alert_time: "2026-12-19T03:16:22Z", case_event_id: "0a1b2c3d-0000-4000-8000-000000000001" }
+    create_rule: { alert: PaymentsApiDownWhileUsed, for: 2m, severity: warning, case_event_id: "0a1b2c3d-0000-4000-8000-000000000001" }
