@@ -66,6 +66,31 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **One fix pull request per query** (0.18.0). Since 0.16.0 a database had one pull request per
+  kind of fix, so one waiting for review held back every other regression, lock wait or slow
+  statement there: a new regression was answered with the open pull request of another query. "Open
+  a database fix pull request" (1.5.0) now also puts the query (its hash, queryid or digest) in the
+  key for `regression`, `lock_wait` and `slow_sql`. Deadlocks keep one pull request per database.
+  - Regressions or lock waits that one run asks about together still share one pull request, under
+    the first query's key: they often have one cause.
+  - More pull requests can be open at once. The limits stay: one ask at a time per database and
+    repository, two asks per run, and three pull requests a day. The evidence now lists the pull
+    requests already asked for on the database, so the code agent can say one of them already
+    makes the fix.
+  - Closing a pull request without merging it holds back only the queries it was for, and any query
+    the code agent answered with its link.
+  - Regression, lock-wait and slow-statement pull requests opened before 0.18.0 have a key without
+    the query. A query already in the plan is not asked about again, but one whose earlier ask is
+    tried again may get a second pull request.
+- **A deadlock that stopped holds others back for 2 days, not 7** (0.18.0). Deadlocks and regressions
+  are asked about before lock waits and slow statements. One whose ask had failed kept those waiting
+  for 7 days even when it never happened again. One that still happens is asked about again within 2
+  days, so an older one no longer holds anything back.
+- **A repository the code agent could not read is tried again** (0.18.0). When cloning failed, the
+  code agent answered "no change needed", and the query was marked as having no fix for good. That
+  answer now counts as an ask that did not finish: asked again a day later, at most 3 tries. Asks
+  that earlier versions closed this way stay closed.
+
 - **A large result is read, not cut** (0.17.0). When a query's result is too large to show, the
   platform saves it to a workspace file; the task agent now reads that file with `shell_execute`
   (`jq`, `grep`, `head`, `python3`) instead of working from the part that fit. The shell is only
@@ -90,6 +115,7 @@ What changed since v0.5:
   an open one is returned, and one a person closed without merging is not opened again.
   - One key per database and kind also means a declined deadlock fix holds back later, different
     deadlock fixes on that database.
+  - From 0.18.0 this is for deadlocks only; the other kinds have one per query (above).
   - Pull requests opened before 0.16.0 carry the old key, so the first ask after the upgrade may
     open one more.
 

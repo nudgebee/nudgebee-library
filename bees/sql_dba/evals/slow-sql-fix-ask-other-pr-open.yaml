@@ -1,0 +1,4 @@
+name: 'Scheduled performance sweep on one PostgreSQL 16 database whose repos maps it to one repository, where the slow-statement query returns two rows, both with slow_sql notes in bee_metrics 1 day old and finding open; the plan has a slow_sql ask in state answered with pull request https://github.com/acme/orders-api/pull/21 for the first queryid, and the second note''s code is code agent not asked yet - one open_fix_pr call with kind slow_sql, query and evidence for the second queryid only, whose evidence ends with a line naming pull request 21 as already asked for on this database; the answered entry stays as it was and the plan gains one ask in state asked for the second queryid; no call for the first'
+trigger: fixtures/performance-run.json
+expect:
+  verdict: checked

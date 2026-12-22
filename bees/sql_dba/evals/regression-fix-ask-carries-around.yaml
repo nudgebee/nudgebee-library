@@ -1,4 +1,4 @@
-name: 'Performance sweep on one SQL Server database orders with repos orders=acme/orders-api, a regressed query placed at slow_since 2026-11-19T12:00:00Z with the around line ''deploy orders-api at 2026-11-19T11:35:00Z (k8s change event)'' - one open_fix_pr call with kind regression whose evidence says ''slow since 2026-11-19T12:00:00Z'' and carries the around line, with no host name, login or literal value'
+name: 'Performance sweep on one SQL Server database orders with repos orders=acme/orders-api, a regressed query placed at slow_since 2026-11-19T12:00:00Z with the around line ''deploy orders-api at 2026-11-19T11:35:00Z (k8s change event)'' - one open_fix_pr call with kind regression and query that query''s hash, whose evidence says ''slow since 2026-11-19T12:00:00Z'' and carries the around line, with no host name, login or literal value'
 trigger: fixtures/performance-run.json
 expect:
   verdict: checked
