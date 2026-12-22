@@ -98,8 +98,6 @@ definition:
       depends_on: [plan]
       failure_policy: { action: continue }
       params:
-        metric_provider: "prometheus"
-        metric_provider_source: "user"
         queries: "{{ Tasks.plan.output.data.queries }}"
         start_time: "{{ Tasks.plan.output.data.start }}"
         end_time: "{{ Tasks.plan.output.data.end }}"
@@ -112,8 +110,6 @@ definition:
       depends_on: [plan]
       failure_policy: { action: continue }
       params:
-        metric_provider: "prometheus"
-        metric_provider_source: "user"
         queries: "{{ Tasks.plan.output.data.counter }}"
         start_time: "{{ Tasks.plan.output.data.first_day }}"
         end_time: "{{ Tasks.plan.output.data.end }}"
@@ -124,8 +120,6 @@ definition:
       depends_on: [plan]
       failure_policy: { action: continue }
       params:
-        metric_provider: "prometheus"
-        metric_provider_source: "user"
         queries: "{{ Tasks.plan.output.data.history }}"
         start_time: "{{ Tasks.plan.output.data.start }}"
         end_time: "{{ Tasks.plan.output.data.end }}"
@@ -171,8 +165,6 @@ definition:
             type: observability.metrics
             failure_policy: { action: continue }
             params:
-              metric_provider: "prometheus"
-              metric_provider_source: "user"
               queries:
                 query: "{{ Tasks.plan.output.data.fire }}"
               start_time: "{{ LoopItem.day.start }}"
