@@ -1,7 +1,7 @@
 schema: bee/v1
 name: code_security_hunter               # canonical: snake_case, fixed forever
 display_name: Code Security Hunter
-version: 0.3.6
+version: 0.3.7
 description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. It checks each open flaw again and closes it once the code is fixed. It changes no code and never posts on the pull requests it reads.
 author: { name: Nudgebee }
 

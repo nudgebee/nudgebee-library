@@ -82,8 +82,8 @@ towards the 10 open ones.
    reviewing to `waiting`.
 7. **Review**, unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
    rank, newest first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
-   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. Run `review_merged_pr` with `repo`, `pr_number` and
-   the `suspects_model` setting.
+   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. Run `review_merged_pr` with `repo` and `pr_number`, and
+   `suspects_model` only when that setting isn't empty: then copy its value exactly. Leave it out otherwise.
    - It ended: go to step 8.
    - The wait ended before it did: move the pull request from `waiting` to `running` with the ids you were given and
      `scope`: `env:` and the id after `environmentId=` in the `url` of that answer. Start no other review. The next run reads its result. This is not a failure.
