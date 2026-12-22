@@ -1,1 +1,1 @@
-{"trigger":"schedule","evidence":"Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved."}
+{"trigger":"schedule","evidence":"Daily from_incidents sweep: symptom alerts seen in the last 24 hours, one case to proof, open proposals re-proved."}

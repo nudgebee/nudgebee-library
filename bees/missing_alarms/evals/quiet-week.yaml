@@ -1,4 +1,4 @@
-name: "A week with no symptom alerts makes no proof and no rule"
+name: "A day with no new symptom alerts makes no proof and no rule"
 trigger: fixtures/weekly-run.json
 expect:
   verdict: none

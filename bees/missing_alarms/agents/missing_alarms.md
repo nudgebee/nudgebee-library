@@ -72,12 +72,12 @@ alerts read. Never list all rules without the `grep`: the listing can be megabyt
 
 ## Which run
 The run message says which:
-- **Weekly `from_incidents` sweep:** the cases skill, then re-prove open proposals (write-up skill).
+- **Daily `from_incidents` sweep:** the cases skill, then re-prove open proposals (write-up skill).
 - **A run by hand or from chat:** do what the person asked, within the same rules:
   - one incident, event or workload: the cases skill for that one case only;
   - "create <finding>": the write-up skill's **Create**;
   - "remove <rule or finding>": the write-up skill's **Remove**;
-  - nothing asked: the weekly sweep's steps, without moving the plan.
+  - nothing asked: the daily sweep's steps, without moving the plan.
   A run by hand never moves the plan (the platform keeps only a sweep's), and its findings are not
   kept: say what you found in the summary, and that the next sweep lists it.
 
@@ -87,7 +87,7 @@ sweep returns the whole plan, changed or not. A missing or malformed plan starts
 
 ## Caps
 Per run: at most 10 cases read, 1 new case taken to proof, 4 signals looked at for it, 3 rule
-bodies measured for it, and 3 open proposals re-proved. Aim for 25 tool calls on a weekly sweep.
+bodies measured for it, and 3 open proposals re-proved. Aim for 25 tool calls on a daily sweep.
 Cases you did not reach wait in the plan's `queue`.
 
 ## How to answer
@@ -99,6 +99,6 @@ End with a ```json block. All fields are required, and `evidence` is never omitt
  "checked": [...], "skipped": [...], "findings": [...], "notes": [...], "plan": {...}}
 ```
 `verdict`: `proposed` when this run proposed at least one new rule; `partial` when a case or re-proof
-could not be finished (a store refused a query, a tool failed); else `none`. A quiet week (no
+could not be finished (a store refused a query, a tool failed); else `none`. A quiet day (no new
 symptom alerts) is `none` after the first listing call. Say what you could not check and why.
 Never fill a gap with a guess.

@@ -1,6 +1,6 @@
 ---
 name: write-up
-description: The plan's shape, how each outcome becomes a finding (proposal, missing signal, created rule), the weekly re-proof of open proposals, and chat create and remove. Use on every run.
+description: The plan's shape, how each outcome becomes a finding (proposal, missing signal, created rule), the daily re-proof of open proposals, and chat create and remove. Use on every run.
 ---
 # Findings, plan, create and remove
 
@@ -47,7 +47,7 @@ A finding's wording says what this one failure shows: "would have fired 5.9 min 
 failure", never "prevents outages". Other firings are listed with time and length for a person to
 judge; never call them false alarms.
 
-## Weekly re-proof (from_incidents sweep)
+## Daily re-proof (from_incidents sweep)
 Re-prove at most 3 `open` entries, oldest `at` first, with `prove_rule` and the entry's own body,
 case, workload and alert time:
 - still `proven`: keep it; new `wf`, `ex` and `at`;
@@ -55,7 +55,7 @@ case, workload and alert time:
   14 days measured): drop it from `open`, put its target and check in `checked` (so the page shows
   it closed as checked), no finding, and say why in the summary;
 - `query_refused` or `too_large`: keep the entry, put `{target, check, reason}` in `skipped`.
-Entries not re-proved this week keep their `wf` and `ex`: the finding copies the earlier sentence.
+Entries not re-proved in this run keep their `wf` and `ex`: the finding copies the earlier sentence.
 
 ## Chat: create
 "create <target> <check>" (or the alert or title of an open proposal):

@@ -1,12 +1,12 @@
-# One weekly sweep over the alerts the cluster sent. A person also starts a run from chat, for one
+# One daily sweep over the alerts the cluster sent. A person also starts a run from chat, for one
 # incident, or to create or remove a kept finding's rule.
 triggers:
-  # Every Monday: last week's failures where only the symptom alerted. Open proposals are
-  # re-proved in the same run.
+  # Every day: the last 24 hours' failures where only the symptom alerted (7 days are listed, to
+  # tell chronic groups apart). Open proposals are re-proved in the same run.
   - name: from_incidents
     type: schedule
     params:
-      cron: "0 4 * * 1"
-      evidence: "Weekly from_incidents sweep: last 7 days of symptom alerts, one case to proof, open proposals re-proved."
+      cron: "0 4 * * *"
+      evidence: "Daily from_incidents sweep: symptom alerts seen in the last 24 hours, one case to proof, open proposals re-proved."
     dedupe: "from_incidents"
     window: 20h

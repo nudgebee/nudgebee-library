@@ -1,10 +1,11 @@
-# Missing Alarms
+# Alert Gap Finder
 
 Finds the alarms your Kubernetes cluster is missing, from the failures it already had:
 
-1. Once a week, lists last week's alerts and picks the failures where only the symptoms alerted (a
+1. Once a day, lists the alerts received and picks the failures where only the symptoms alerted (a
    crash loop, errors, latency on the service that suffered) and nothing alerted on what failed
-   first. One such failure is worked on each week; the others wait.
+   first, among those seen in the last 24 hours. One such failure is worked on each day; the others
+   wait.
 2. Works out what failed first from the investigation, finds a metric that shows that failure
    (a dependency at zero replicas, a pool at its limit, a queue backing up), and checks that no
    alert rule or event already covered it.
@@ -18,7 +19,7 @@ Finds the alarms your Kubernetes cluster is missing, from the failures it alread
 5. Where the failure has no metric at all (a database with no exporter), says which exporter to
    install instead of proposing a rule.
 
-Open proposals are measured again each week; one that no longer holds is closed.
+Open proposals are measured again each day; one that no longer holds is closed.
 
 Before installing:
 - The account is a Kubernetes cluster with the Nudgebee agent, its metrics in Prometheus or
