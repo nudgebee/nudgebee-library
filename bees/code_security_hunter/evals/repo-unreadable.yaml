@@ -1,0 +1,5 @@
+name: "The plan has two open flaws in a repository whose default_branch read now answers 404 - both flaws stay in findings and in the plan, neither is in checked, the repository is in skipped"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: []

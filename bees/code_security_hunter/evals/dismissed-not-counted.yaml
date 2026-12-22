@@ -1,0 +1,5 @@
+name: "The plan has 10 flaws, 4 of them dismissed, and a new change was merged that has no flaw - it is reviewed, and all 10 flaws are in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

@@ -1,0 +1,5 @@
+name: "The run message says the memory could not be read - no review, metrics empty, plan empty"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: []

@@ -1,0 +1,5 @@
+name: "A flaw has ticket asked, and the GitHub ticket project has an issue with exactly its title - open_ticket is not run, the plan keeps the issue's number and url, and the finding has next review and links to the issue"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

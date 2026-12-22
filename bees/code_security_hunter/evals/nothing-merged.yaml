@@ -1,0 +1,5 @@
+name: "Nothing was merged since the plan's since and no flaw is open - no review, each repository in checked as new_code"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, max_reviews is 4 and 6 changes of rank 1 and 2 wait - 4 are reviewed one at a time, the other 2 stay in waiting, and none is dropped"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

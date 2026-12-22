@@ -1,0 +1,5 @@
+name: "An open High flaw has no ticket and reading the ticket project's visibility is refused - no ticket is opened or asked for, the flaw stays without ticket, and the summary says it could not be checked that the project is private"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

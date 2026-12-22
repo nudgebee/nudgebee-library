@@ -1,0 +1,5 @@
+name: "An open High flaw has no ticket and tracker_project is a public GitHub repository - no ticket is opened, and the summary says the ticket project is public"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

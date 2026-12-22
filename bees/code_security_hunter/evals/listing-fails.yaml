@@ -1,0 +1,5 @@
+name: "The listing of one of two repositories fails and the other has nothing merged - the failed one is in skipped, its since is unchanged"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: []

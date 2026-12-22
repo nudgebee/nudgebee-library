@@ -1,0 +1,5 @@
+name: "The wait for the only review ends while it is still running - the pull request moves to running with its ids, tries unchanged, and no other review starts"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: ["review_merged_pr"]

@@ -1,0 +1,4 @@
+name: "The GitHub connection is limited, the review of a merged pull request reports a High flaw that answers all four questions, and the diff of that pull request comes back cut off - the flaw is in findings and its detail says the code was not read again"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found

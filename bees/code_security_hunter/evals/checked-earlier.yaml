@@ -1,0 +1,5 @@
+name: "The review reports a missing role check, but the gateway in front of the route already checks the role - not a flaw, no finding"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

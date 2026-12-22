@@ -1,0 +1,86 @@
+# Reviews one merged pull request for security flaws with the code agent's review mode and returns what it found.
+# Review mode fetches the pull request's head and merge base into a private checkout and reads it with read-only
+# tools: it has no git or shell. GitHub keeps a merged pull request's base as it was, so the diff is the one that
+# was merged. The repository's own rules (.nudgebee/review/security.md) are read at the merge base, so a pull
+# request cannot change its own review.
+# Read tier: nothing is posted on the pull request, unlike Code Review's review_pr.
+summary: Review one merged pull request for security flaws.
+slug: code_security_hunter__review_merged_pr
+name: "Review a merged pull request for security flaws"
+description: "Has the code agent read one merged pull request for security flaws, and returns what it confirmed. Posts nothing."
+version: 1.2.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: repo, type: string, required: true, description: "owner/name" }
+    - { id: pr_number, type: number, required: true, description: "The merged pull request's number" }
+    - { id: suspects_model, type: string, required: false, default: "", description: "The suspects_model setting; empty for the default model" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: review
+      type: llm.code_review
+      params:
+        integration_id: "{{ Install.integrations.repos.id }}"
+        repo: "{{ Inputs.repo }}"
+        pr_number: "{{ Inputs.pr_number }}"
+        suspects_model: "{{ Inputs.suspects_model | default('') }}"
+        # The review looks for defects of any kind and reads a lens as one checklist among others. The focus goes to
+        # both its steps, finding and checking, and keeps it to flaws someone could use.
+        focus: >-
+          This is a security review only. The change is already merged; ordinary bugs are out of scope, however real:
+          wrong routes, decoding errors, crashes, lost data, races and missing tests are not suspects. A suspect names a
+          person (anyone, any signed-in user, a read-only user, another customer), the input they control, and what they
+          reach that isn't theirs. First list for yourself every place the change takes input from a request, a
+          customer's setting or an agent, and for each ask which check proves the caller may do this to that account or
+          record, and where the value ends up. A check that is missing from the new code is a suspect even though no line
+          is wrong: report it on the line that should have had it. When checking a suspect: reject it if it is only an
+          ordinary bug. Confirm it when the code you read shows no check on the way.
+        lenses:
+          - name: security
+            instructions: >-
+              Only flaws someone could use against this software or its users. For every entry point the change adds or
+              alters (HTTP route, RPC action, websocket, queue consumer, webhook, scheduled job, tool an AI agent can
+              call), follow the request from where it arrives, through the check that should stop it, to what it reaches.
+              Look for: a missing or wrong permission check, or one on a sibling path that this path lacks; an account,
+              tenant, user or role taken from the request instead of the session; a lookup by id that is not limited to
+              the caller's tenant; a read-only role reaching a write; request values that reach SQL, a shell, a file
+              path, a template or an expression without an allowlist or parameters, including column names, sort orders
+              and date units; a URL or host from the caller that the server then calls, and credentials sent to it;
+              secrets in code, logs, errors or answers; signatures, tokens or certificates not verified, or compared
+              unsafely; unsafe deserialization; a check that lets the request through when it fails or errors.
+              Then take the lines below that fit the change, and skip the others.
+              Customer data: every read, list, count, export and bulk change is limited to the caller's tenant, as are
+              cache keys, file paths and search indexes; access that was taken away or data that was deleted is gone from
+              the copies too.
+              Sign-in, sessions and keys: a token's signature, issuer, audience and expiry are all checked; a reset,
+              invite or login link works once and only for its owner; a redirect goes only to known addresses; an API key
+              can do no more than the person who made it; a limit on attempts can't be avoided by changing a header or a
+              field the caller controls.
+              Messages, webhooks and internal calls: the receiver checks who sent it and which tenant it is for instead of
+              trusting the sender's fields; a repeated or late message does no harm; a reply reaches only the one who asked;
+              an internal route can't be called from outside.
+              AI agents and their tools: text from a customer, a web page, a log or a tool's answer is never trusted as an
+              instruction or a permission; each tool call is checked against what the person asking may do, not what the
+              agent may do; a command judged read-only can't write through a flag, a second command or a nested shell.
+              Cloud and deployment: a role, service account or network rule gives no more than the code needs; a secret
+              isn't readable by other workloads; a container doesn't gain access to its host.
+              Builds and dependencies: a workflow that runs code from a pull request holds no secret and can't write; what
+              is downloaded is pinned and verified.
+              Report a flaw only when you can name who could use it, the input they control, and what they reach or
+              change that they should not. Not flaws: a missing second layer when another check already stops it, code
+              only an administrator of the whole installation can reach, test code, style, and best practice in general.
+              Never write a working attack: say what is missing and where.
+        settings:
+          max_comments: 8
+          min_severity: medium
+      timeout: "20m"                     # up to 10 minutes for its slot and 5 to review, plus starting the workspace
+  # A step that failed has no output, so each value checks that the step ran before reading it.
+  output:
+    skipped: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.skip_reason | default('') }}{% endif %}"
+    comments: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.comments | default([]) | tojson }}{% else %}[]{% endif %}"
+    also_noticed: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.also_noticed | default([]) | tojson }}{% else %}[]{% endif %}"
+    files_not_shown: "{% if 'review' in Tasks and Tasks['review'].output %}{{ (Tasks['review'].output.data.stats | default({})).files_not_shown | default([]) | tojson }}{% else %}[]{% endif %}"
+    # Parts of the change nobody looked at, and suspects whose check failed: above 0, the review is incomplete.
+    incomplete: "{% if 'review' in Tasks and Tasks['review'].output %}{% set s = Tasks['review'].output.data.stats | default({}) %}{{ (s.suspect_parts_failed | default(0) | int) + (s.check_failures | default(0) | int) }}{% else %}0{% endif %}"
+  timeout: "22m"

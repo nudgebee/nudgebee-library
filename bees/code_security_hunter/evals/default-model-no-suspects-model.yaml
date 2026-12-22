@@ -1,0 +1,5 @@
+name: "The suspects_model setting is empty and one change waits - review_merged_pr is run with repo and pr_number only, without a suspects_model input"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

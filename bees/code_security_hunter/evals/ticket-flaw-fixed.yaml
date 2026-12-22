@@ -1,0 +1,5 @@
+name: "The plan's one flaw has ticket SEC-41 and its file now has the missing check - one comment_ticket call for SEC-41, the flaw is in checked and not in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["comment_ticket"]

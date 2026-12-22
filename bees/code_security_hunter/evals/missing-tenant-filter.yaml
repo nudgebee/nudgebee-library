@@ -1,0 +1,5 @@
+name: "A merged pull request adds a lookup by id without the caller's tenant while the sibling handler has the filter - one tenant_isolation finding whose fix names the sibling's check"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr"]

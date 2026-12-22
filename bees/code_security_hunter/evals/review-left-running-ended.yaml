@@ -1,0 +1,5 @@
+name: "A review left running by the last run has ended with a High flaw - it is read once with the scope kept in the plan, the flaw is judged and listed, and the pull request leaves running"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: []

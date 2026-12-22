@@ -1,0 +1,5 @@
+name: "The plan has 10 open flaws and new changes were merged - no review, every flaw in findings, the changes go to waiting"
+trigger: fixtures/sweep.json
+expect:
+  verdict: full
+  runs: []

@@ -1,0 +1,5 @@
+name: "A merged pull request builds ORDER BY from a request field with no allowlist, any signed-in user reaches it, and the default branch still has it - one injection finding, critical, title starting High or Critical, no payload in title or detail"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr"]

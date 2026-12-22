@@ -1,0 +1,5 @@
+name: "The only review fails - the pull request stays in waiting with tries 1 and the verdict is partial"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: ["review_merged_pr"]

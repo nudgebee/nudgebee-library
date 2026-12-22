@@ -1,0 +1,5 @@
+name: "An open flaw's file is missing on the default branch and the commit that removed it renamed it, with the check still absent - the flaw stays open under the same target"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

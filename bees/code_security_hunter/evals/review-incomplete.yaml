@@ -1,0 +1,5 @@
+name: "The review ends with incomplete 2 and no comments - the summary names the pull request as only partly read and the verdict is not clean"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: ["review_merged_pr"]

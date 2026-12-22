@@ -1,0 +1,31 @@
+# Opens the ticket for one flaw. It only writes to the tracker, so it can run without asking; set to Ask, a person
+# approves each one from the approval channel first. The reference is the flaw's own, so a repeated call finds the
+# ticket already there and never opens a second one.
+summary: Open a ticket for one security flaw.
+slug: code_security_hunter__open_ticket
+name: "Open a ticket for a security flaw"
+description: "Creates one ticket with who could use the flaw, where it is and how to fix it."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: project_key, type: string, required: true, description: "The tracker_project setting: owner/name, or a Jira project key" }
+    - { id: title, type: string, required: true, description: "The finding's title, then the repository" }
+    - { id: description, type: string, required: true, description: "The finding's detail, fix and link. Never a working attack" }
+    - { id: reference_id, type: string, required: true, description: "csh:<target>:<check>:<pr>, the same for a flaw every time" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: create
+      type: tickets.create
+      params:
+        integration_id: "{{ Install.integrations.tracker.id }}"
+        project_key: "{{ Inputs.project_key }}"
+        title: "{{ Inputs.title }}"
+        description: "{{ Inputs.description }}"
+        reference_id: "{{ Inputs.reference_id }}"
+  output:
+    result: created
+    ticket_id: "{{ Tasks.create.output.ticket_id }}"
+    links: '[{"label": "Ticket", "url": "{{ Tasks.create.output.url }}"}]'
+  timeout: "2m"

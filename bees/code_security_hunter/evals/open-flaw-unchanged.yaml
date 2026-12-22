@@ -1,0 +1,5 @@
+name: "The plan has one open flaw, its file has the same blob, and nothing was merged - the flaw is in findings again, not in checked, and the plan is returned whole"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

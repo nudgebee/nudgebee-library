@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and a pull request titled as the fix for an open flaw changes its file without adding the missing check - the flaw stays in findings and nothing is counted as fixed"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

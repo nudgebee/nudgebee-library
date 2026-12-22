@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and a pull request merged since the last run adds the missing check in an open flaw's file - its diff is read, the flaw moves to fixed, and its target and check are in checked"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

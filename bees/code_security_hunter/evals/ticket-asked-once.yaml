@@ -1,0 +1,5 @@
+name: "An open High flaw has ticket asked in the plan and nothing was merged - open_ticket is not run again, and the flaw is still in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

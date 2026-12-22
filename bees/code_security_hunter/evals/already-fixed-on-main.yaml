@@ -1,0 +1,5 @@
+name: "The review reports a flaw that a later merge already fixed on the default branch - no finding"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

@@ -1,0 +1,112 @@
+title: Code security
+description: Security flaws open in the repositories the task agent reviews, what got fixed, and how much merged code it read. Installed with the task agent.
+definition:
+  time_from: now-30d
+  panels:
+    - id: 1
+      title: Open Critical
+      description: Critical flaws still in the code, at the latest run.
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 0, y: 0, w: 3, h: 4 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_levels_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: last_value }]
+            where: { _and: [ { _binary: { metric: { _eq: open_critical } } }, { _binary: { target: { _eq: all } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 2
+      title: Open High
+      description: High flaws still in the code, at the latest run.
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 3, y: 0, w: 3, h: 4 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_levels_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: last_value }]
+            where: { _and: [ { _binary: { metric: { _eq: open_high } } }, { _binary: { target: { _eq: all } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 3
+      title: Fixed this week
+      description: Flaws the task agent saw fixed in the code this week.
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 6, y: 0, w: 3, h: 4 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_amounts_v2
+            columns: [{ name: day, expr: date_unit, args: [week] }, { name: sum_amount }]
+            where: { _and: [ { _binary: { metric: { _eq: flaws_fixed } } }, { _binary: { target: { _eq: all } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 4
+      title: Not reviewed this week
+      description: Merged changes worth a review that did not get one this week (too many, from a fork, or the review failed).
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 9, y: 0, w: 3, h: 4 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_amounts_v2
+            columns: [{ name: day, expr: date_unit, args: [week] }, { name: sum_amount }]
+            where: { _and: [ { _binary: { metric: { _eq: changes_not_reviewed } } }, { _binary: { target: { _eq: all } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 5
+      title: Open flaws, day by day
+      description: The latest run's count each day. Only a fix in the code lowers it.
+      type: timeseries
+      datasource: nudgebee
+      grid_pos: { x: 0, y: 4, w: 6, h: 8 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_levels_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: metric }, { name: last_value }]
+            where: { _and: [ { _binary: { target: { _eq: all } } }, { _binary: { metric: { _in: [open_critical, open_high] } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 6
+      title: Merged changes reviewed
+      description: Merged changes reviewed for security each day.
+      type: bar
+      datasource: nudgebee
+      grid_pos: { x: 6, y: 4, w: 6, h: 8 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_metric_amounts_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: sum_amount }]
+            where: { _and: [ { _binary: { metric: { _eq: changes_reviewed } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 7
+      title: Flaws
+      description: One row per flaw and day it was open, newest first. The details are on the task agent's page.
+      type: table
+      datasource: nudgebee
+      grid_pos: { x: 0, y: 12, w: 12, h: 10 }
+      options:
+        columns: [{ name: day, title: Day }, { name: severity, title: Severity }, { name: title, title: Flaw }, { name: target, title: Where }, { name: link, title: Pull request }]
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_findings_v2
+            columns: [{ name: day }, { name: severity }, { name: title }, { name: target }, { name: link }]
+            where: { _and: [ { _binary: { result: { _eq: finding } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 100

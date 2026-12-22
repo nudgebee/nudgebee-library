@@ -1,0 +1,11 @@
+# Every 3 hours the task agent reviews what was merged since its last run. A workspace runs one review at a time,
+# so many short runs cover more changes than one a night, and a flaw shows up hours after it was merged.
+# A person can also start it by hand. Named so its history follows it across reinstalls.
+triggers:
+  - name: sweep
+    type: schedule
+    params:
+      cron: "20 */3 * * *"
+      evidence: "Sweep: pull requests merged since the last run; open flaws checked again."
+    dedupe: "sweep"
+    window: 2h

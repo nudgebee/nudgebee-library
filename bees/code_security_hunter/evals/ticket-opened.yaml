@@ -1,0 +1,5 @@
+name: "A new High flaw holds up, tracker_project is a private project and ticket_level is High - one open_ticket call with the finding's target and check, and the plan keeps the ticket id it returned"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr", "open_ticket"]

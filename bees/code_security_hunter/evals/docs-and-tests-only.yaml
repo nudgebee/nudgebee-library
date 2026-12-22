@@ -1,0 +1,5 @@
+name: "Every pull request merged since the last run changes only docs, tests or lock files - no review"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

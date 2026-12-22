@@ -1,0 +1,5 @@
+name: "A review left running has no scope in the plan and reading it is refused - the pull request leaves running for waiting with tries one higher, summary says so, and it is reviewed again"
+trigger: fixtures/sweep.json
+expect:
+  verdict: partial
+  runs: ["review_merged_pr"]

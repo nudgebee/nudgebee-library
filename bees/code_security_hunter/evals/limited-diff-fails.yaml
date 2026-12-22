@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and reading the diff of a pull request that touched an open flaw's file fails - the flaw stays open and the flaw's seen is unchanged in the plan, so the next run looks again"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

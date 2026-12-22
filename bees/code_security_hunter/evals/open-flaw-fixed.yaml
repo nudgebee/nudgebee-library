@@ -1,0 +1,5 @@
+name: "The plan has one open flaw, its file changed and now has the missing check, and nothing was merged - the flaw is in checked and not in findings, flaws_fixed is 1, and it left the plan"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

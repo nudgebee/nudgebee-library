@@ -1,0 +1,25 @@
+# Says on a flaw's ticket that the fix is in the code. Closing the ticket is left to a person.
+summary: Say on a flaw's ticket that it is fixed.
+slug: code_security_hunter__comment_ticket
+name: "Comment on a security flaw's ticket"
+description: "Adds one comment to a ticket this task agent opened, once the fix is in the code."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: project_key, type: string, required: true, description: "The tracker_project setting" }
+    - { id: ticket_id, type: string, required: true, description: "The ticket's id, as open_ticket gave it" }
+    - { id: comment, type: string, required: true, description: "That the fix is in the code, the file read and the date" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: comment
+      type: tickets.add_comment
+      params:
+        integration_id: "{{ Install.integrations.tracker.id }}"
+        project_key: "{{ Inputs.project_key }}"
+        ticket_id: "{{ Inputs.ticket_id }}"
+        comment: "{{ Inputs.comment }}"
+  output:
+    result: commented
+  timeout: "2m"
