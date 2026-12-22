@@ -7,7 +7,7 @@
   "context": {
     "find_gaps": {
       "gaps": [],
-      "own_metrics": 120,
+      "history_days": 14,
       "no_app_metrics": false
     }
   }

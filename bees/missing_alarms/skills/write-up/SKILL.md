@@ -32,9 +32,9 @@ At most 10. When there are more, keep: with a usable rule, then `new`, `bursts`,
 - **Skips the namespace**: `title` e.g. `<alert> does not cover <namespace>`, `severity` `warning`,
   `next` `review`, `detail_from` = `find_gaps`' sentence, `fix` = where the rule is kept (object and
   namespace) and that a person changes it there, `fix_code` = its expression with the namespace added.
-- **No metrics of its own**: `title` e.g. `<namespace> reports no application metrics`, `severity`
-  `info`, `next` `ticket`, `detail_from` = `find_gaps`' sentence (key `no_app_metrics`), `fix` = turn on the
-  metrics export or scraping for its workloads.
+- **No metrics received**: `title` `Nudgebee receives no application metrics from <namespace>`, `severity`
+  `info`, `next` `ticket`, `detail_from` = `find_gaps`' sentence (key `no_app_metrics`), `fix` = send its
+  workloads' metrics to the Nudgebee agent over OTLP, or connect the store that has them.
 - **Created** (`created`, for 4 daily checks): `check` `created:<alert>`, `severity` `info`, `state`
   `planned`, `title` `Created: <alert>`, `detail` = `Rule <alert> was created on <at> (rule id
   <rule_id>). In chat: remove <alert>`.

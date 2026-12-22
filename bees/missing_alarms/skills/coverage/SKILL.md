@@ -6,10 +6,12 @@ description: The daily check - run find_gaps for each chosen namespace, match th
 
 ## 1. List the failures
 Run `find_gaps` for every chosen namespace, all in the same turn. Under `decide.data`:
+- `history_days`: how many days there are to judge from; say it in the summary when under 14;
 - `gaps`: each `metric` and `workload`, `days` (oldest first), `total`, `highest`, `shape`, the
   `alerts` received on the workload, `same_as` (the same failure under other names) and its `key`;
-- `no_app_metrics`: true when the namespace's running deployments report no metric of their own;
-- `status: query_refused`: the namespace was not checked. Put `{target: <namespace>, reason}` in
+- `no_app_metrics`: true when Nudgebee receives no application metric from the namespace. Its
+  workloads may still send them to a store Nudgebee does not read: never say they report none;
+- `status: query_refused` or `too_early`: the namespace was not checked. Put `{target: <namespace>, reason}` in
   `skipped`; its open findings stay as they are.
 Never look for more failures yourself.
 
@@ -54,4 +56,4 @@ Run `measure_rule` with it and the gap's `namespace`, `metric` and `workload`:
 - `usable`: the finding offers this rule;
 - `too_noisy`: raise `n` or `for`; `missed_worst_day` or `never_fired`: lower them. At most 3 bodies;
   none usable: the finding stays, without a rule, and says which were tried;
-- `query_refused`, `too_large`, or a run that failed with `too_coarse:`: no rule this time.
+- `query_refused`, `too_large`, `too_early`, or a run that failed with `too_coarse:`: no rule this time.

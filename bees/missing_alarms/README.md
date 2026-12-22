@@ -3,14 +3,14 @@
 Finds failures your applications already report but no alert watches, in the namespaces you choose:
 
 1. Once a day, reads the failure counters the namespaces' workloads report (dropped messages,
-   timeouts, rejected or expired requests) and how much each rose on each of the last 14 days.
+   timeouts, rejected or expired requests) and how much each rose per day, over up to 14 days (as many as the metrics store keeps, at least 3).
 2. Compares them with the cluster's alert rules and lists the gaps:
    - a failure no alert rule uses;
    - a failure that happens every day: fix it or accept it, since an alert would fire all the time;
    - an alert rule that leaves the namespace out, with the changed expression;
-   - a namespace whose workloads report no metrics of their own.
-3. For the clearest gaps, writes an alert rule and measures it on the same 14 days. It offers a rule
-   only when it would have fired on the day the failure rose most, and at most 5 times.
+   - a namespace whose application metrics do not reach Nudgebee.
+3. For the clearest gaps, writes an alert rule and measures it on the same days. It offers a rule
+   only when it would have fired on the day the failure rose most, and at most 5 times in 14 days.
 4. In chat, `create <finding>` asks a person to approve, measures the rule again, and creates it in
    the cluster's Prometheus rules; `remove <alert>` turns it off again.
 
@@ -19,6 +19,7 @@ Before installing:
   VictoriaMetrics, and its rules in PrometheusRule or VMRule objects, or in rule-file ConfigMaps
   that vmalert or Prometheus mount.
 - Choose at most 3 namespaces. It does nothing without them.
+- The namespaces' applications send their metrics to the store Nudgebee reads for the account.
 - Keep `create_rule` and `remove_rule` on ask: they are the only steps that change the cluster.
 
 What a created rule does: it is written into the cluster's Prometheus rules with the alert name,

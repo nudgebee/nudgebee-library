@@ -86,8 +86,11 @@ definition:
               queries["d" + (k < 10 ? "0" : "") + k] = "count_over_time((" + fire + ")[1d:" + step + "s]" + (k ? " offset " + k + "d" : "") + ")";
             }
             var counter = { counter: "sum by (k8s_deployment_name, deployment, app, service_name, service, job) (increase(" + metric + '{namespace="' + ns + '"}[1d]))' };
+            // The days the store holds, as find_gaps counts them.
+            var history = {};
+            for (var h = 0; h < 14; h++) history["h" + (h < 10 ? "0" : "") + h] = 'count({namespace="' + ns + '",__name__=~".+_(total|count)",__name__!~"(kube|container|kubelet|node|scrape|prober|namespace|cluster|k8s|system|apiserver)_.*|ALERTS.*|up|.*:.*"}' + (h ? " offset " + h + "d" : "") + ")";
             return { body: body, fire: fire, ns: ns, metric: metric, workload: wl, end_unix: end, end: iso(end), start: iso(end - 3600),
-                     first_day: iso(end - 13 * 86400), queries: queries, counter: counter };
+                     first_day: iso(end - 13 * 86400), queries: queries, counter: counter, history: history };
           })()
       timeout: "30s"
     - id: noise
@@ -111,6 +114,16 @@ definition:
         start_time: "{{ Tasks.plan.output.data.first_day }}"
         end_time: "{{ Tasks.plan.output.data.end }}"
         step_interval: 86400
+      timeout: "2m"
+    - id: history
+      type: observability.metrics
+      depends_on: [plan]
+      failure_policy: { action: continue }
+      params:
+        queries: "{{ Tasks.plan.output.data.history }}"
+        start_time: "{{ Tasks.plan.output.data.start }}"
+        end_time: "{{ Tasks.plan.output.data.end }}"
+        instant: true
       timeout: "2m"
     # Which days need their firings listed: those that fired, on at most 20 series.
     - id: days
@@ -199,7 +212,7 @@ definition:
       timeout: "10m"
     - id: decide
       type: data.transform
-      depends_on: [plan, noise, counter, episodes]
+      depends_on: [plan, noise, counter, history, episodes]
       # A for-each with no items is skipped, and a skipped step skips every step after it unless it
       # has an if: this one must always run, so every run answers a verdict.
       if: "true"
@@ -210,6 +223,8 @@ definition:
           "noise_status": "{{ Tasks.noise.status }}",
           "noise_error": {{ Tasks.noise.error | default("") | to_json }},
           "fired": {{ Tasks.days.output.data.fired | to_json }},
+          "history_status": "{{ Tasks.history.status }}",
+          "history": {% if Tasks.history.status == 'COMPLETED' and Tasks.history.output %}{{ Tasks.history.output.metrics | to_json }}{% else %}null{% endif %},
           "counter_status": "{{ Tasks.counter.status }}",
           "counter": {% if Tasks.counter.status == 'COMPLETED' and Tasks.counter.output %}{{ Tasks.counter.output.metrics | to_json }}{% else %}null{% endif %},
           "episodes": {% if Tasks.episodes.output %}{{ Tasks.episodes.output | to_json }}{% else %}[]{% endif %}}
@@ -257,8 +272,16 @@ definition:
                 });
               });
             });
+            if (data.history_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the query for how many days it holds.");
+            var H = 0;
+            (data.history || []).forEach(function (q) {
+              (q.payload || []).forEach(function (r) { var v = r.values || []; if (Number(v[v.length - 1]) > 0) H = Math.max(H, Number(String(q.query_key).slice(1)) + 1); });
+            });
+            var most = Math.max(2, Math.ceil(5 * H / 14));
+            var period = "in the last " + H + " days";
+            if (H < 3) return answer("too_early", "Not measured: the metrics store holds " + H + " day(s) of application metrics of " + p.ns + "; a rule is measured from 3 days on.");
             var top = Math.max.apply(null, rose), topDay = rose.indexOf(top);
-            if (!(top > 0)) return answer("no_failure", "Not measured: " + p.metric + " did not rise on " + p.ns + "/" + p.workload + " in the last 14 days, so there is nothing to test the rule against.");
+            if (!(top > 0)) return answer("no_failure", "Not measured: " + p.metric + " did not rise on " + p.ns + "/" + p.workload + " " + period + ", so there is nothing to test the rule against.");
 
             // Episodes: runs of firing points, per series, on the days that fired.
             // A for-each step's output is its list of iteration outputs (older engines wrap it in results).
@@ -290,12 +313,12 @@ definition:
               return hm(e.s) + " for " + Math.round(len(e)) + " min on " + lbl(e.l) + " (the counter rose by " + Math.round(rose[dayOf(e.s)] || 0) + " that day)";
             });
             var topText = p.metric + " rose most in the 24 hours to " + hm(p.end_unix - (13 - topDay) * 86400) + ", by " + Math.round(top);
-            var epText = joined.length === 0 ? "it would not have fired in the last 14 days"
-              : "it would have fired " + joined.length + " time" + (joined.length > 1 ? "s" : "") + " in the last 14 days: " + list.join("; ") + (joined.length > 10 ? "; …" : "");
-            var extra = { firings: joined.length, worst_day_minutes: Math.round(worst), highest_day_rise: Math.round(top), fired_on_highest_day: onTop, episodes: list };
-            if (tooMany.length) return answer("too_noisy", "Fires too often: on more than 20 series in one day in the last 14 days.", extra);
+            var epText = joined.length === 0 ? "it would not have fired " + period
+              : "it would have fired " + joined.length + " time" + (joined.length > 1 ? "s" : "") + " " + period + ": " + list.join("; ") + (joined.length > 10 ? "; …" : "");
+            var extra = { firings: joined.length, worst_day_minutes: Math.round(worst), highest_day_rise: Math.round(top), fired_on_highest_day: onTop, episodes: list, history_days: H };
+            if (tooMany.length) return answer("too_noisy", "Fires too often: on more than 20 series in one day " + period + ".", extra);
             if (joined.length === 0) return answer("never_fired", "Not shown to work: " + epText + "; " + topText + ".", extra);
-            if (joined.length > 5) return answer("too_noisy", "Fires too often: " + epText + ".", extra);
+            if (joined.length > most) return answer("too_noisy", "Fires too often: " + epText + ".", extra);
             if (worst > 60) return answer("too_noisy", "Fires too long: " + Math.round(worst) + " minutes on one day besides its longest firing; " + epText + ".", extra);
             if (!onTop) return answer("missed_worst_day", "Misses the worst day: " + topText + ", and it did not fire then; " + epText + ".", extra);
             return answer("usable", "Measured on this account's metrics, evaluated every " + step + "s: " + epText + ". " + topText + ".", extra);

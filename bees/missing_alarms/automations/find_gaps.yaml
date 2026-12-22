@@ -1,4 +1,4 @@
-# Lists the failures one namespace's workloads report as metrics, with 14 days of numbers, so the
+# Lists the failures one namespace's workloads report as metrics, with up to 14 days of numbers, so the
 # task agent can compare them with the alert rules that exist. No model in it: the same data gives
 # the same answer. Makes no change.
 #
@@ -6,21 +6,26 @@
 #   and ends in _total or _count. The cluster's own families (kube, container, node, ...) are left
 #   out: generic rules cover them. A failure kept only in a label (status="error") is not found.
 # - Days are the 24-hour windows ending at the last full hour; days[0] is the oldest.
-# - Shapes: standing  rose on 12 or more of the 14 days, highest day at most 3 times the median: an
+# - history_days: how many of the 14 days the store holds application metrics of the namespace for
+#   (a store may keep 7, or have started to receive them lately), counted on its counters. Under 3, status is too_early and
+#   nothing is judged. days lists history_days values.
+# - Shapes: standing  rose on 6 of 7 days (12 of 14), highest day at most 3 times the median: an
 #                     alert on it would fire all the time;
-#           new       did not rise in the first 7 days;
+#           new       did not rise in the first half, with at least 6 days of history;
 #           bursts    any other.
 #   A counter that rose under 3 in all is only counted (minor).
 # - Counters with the same daily values (within 3%) on one workload are one entry (same_as names the others).
+# - no_app_metrics: Nudgebee receives none from the namespace. Its workloads may still report them to
+#   a store it does not read.
 # - alerts: what was received on that workload in the 14 days; alerts_status not_matched means no
 #   alert names that workload at all, so an empty list says nothing.
 #
 # The answer is decide.data. Each entry's sentence is the gaps step's item with its key; a finding
 # copies it word for word with detail_from.
-summary: List the failures a namespace's workloads report as metrics, with 14 days of numbers.
+summary: List the failures a namespace's workloads report as metrics, with up to 14 days of numbers.
 slug: missing_alarms__find_gaps
 name: "Find failures a namespace reports"
-description: "Reads the failure counters the workloads of one namespace reported over the last 14 days, how much each rose per day, and the alerts received on the same workloads. Makes no change."
+description: "Reads the failure counters the workloads of one namespace reported over up to 14 days, how much each rose per day, and the alerts received on the same workloads. Makes no change."
 version: 1.0.0
 definition:
   version: "v1"
@@ -44,10 +49,14 @@ definition:
             var end = Math.floor(Date.now() / 3600000) * 3600;
             function iso(t) { return new Date(t * 1000).toISOString().replace(".000Z", "Z"); }
             var sel = '{namespace="' + ns + '",__name__=~".*(' + words + ').*_(total|count)",__name__!~"' + own + "|" + plumbing + '"}';
+            // Anything received at all, then the counters per day: one instant query each, since a store
+            // refuses them over the 14 days at once.
+            var now = { own: 'count({namespace="' + ns + '",__name__!~"' + own + '"})',
+               running: 'count(kube_deployment_status_replicas_available{namespace="' + ns + '"} > 0)' };
+            for (var k = 0; k < 14; k++) now["h" + (k < 10 ? "0" : "") + k] = 'count({namespace="' + ns + '",__name__=~".+_(total|count)",__name__!~"' + own + '"}' + (k ? " offset " + k + "d" : "") + ")";
             return { ns: ns, end_unix: end, end: iso(end), start: iso(end - 13 * 86400),
               names: { names: "count by (__name__) (last_over_time(" + sel + "[1d]))" },
-              now: { own: 'count(count by (__name__) ({namespace="' + ns + '",__name__!~"' + own + "|" + plumbing + '"}))',
-                     running: 'count(kube_deployment_status_replicas_available{namespace="' + ns + '"} > 0)' } };
+              now: now };
           })()
       timeout: "30s"
     - id: names
@@ -132,6 +141,8 @@ definition:
           "pick": {{ Tasks.pick.output.data | to_json }},
           "names_status": "{{ Tasks.names.status }}",
           "names_error": {{ Tasks.names.error | default("") | to_json }},
+          "now_status": "{{ Tasks.now.status }}",
+          "now_error": {{ Tasks.now.error | default("") | to_json }},
           "values_status": "{{ Tasks['values'].status }}",
           "values_error": {{ Tasks['values'].error | default("") | to_json }},
           "values": {% if Tasks['values'].status == 'COMPLETED' and Tasks['values'].output %}{{ Tasks['values'].output.metrics | to_json }}{% else %}null{% endif %},
@@ -141,11 +152,11 @@ definition:
           (function () {
             var w = data.window, ns = w.ns;
             function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
-            function day(i) { return new Date((w.end_unix - (13 - i) * 86400) * 1000).toISOString().slice(5, 10); }
+            function day(i) { return new Date((w.end_unix - (H - 1 - i) * 86400) * 1000).toISOString().slice(5, 10); }
             function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
-            if (data.names_status !== "COMPLETED" || data.values_status !== "COMPLETED") {
+            if (data.names_status !== "COMPLETED" || data.values_status !== "COMPLETED" || data.now_status !== "COMPLETED") {
               return { status: "query_refused", namespace: ns, gaps: [], results: [],
-                       reason: "the metrics store refused the queries: " + String(data.names_error || data.values_error).slice(0, 200) };
+                       reason: "the metrics store refused the queries: " + String(data.names_error || data.values_error || data.now_error).slice(0, 200) };
             }
             function one(key) {
               var v = null;
@@ -156,6 +167,16 @@ definition:
               });
               return v;
             }
+            // The days the store holds: back to the oldest day end with an application metric.
+            var H = 0, running = one("running"), received_now = one("own") > 0;
+            for (var k = 0; k < 14; k++) if (one("h" + (k < 10 ? "0" : "") + k) > 0) H = k + 1;
+            if (H === 0) {
+              var none = running > 0 && !received_now;
+              return { status: "ok", namespace: ns, history_days: 0, running_deployments: running, no_app_metrics: none, gaps: [], minor: 0, cut: [], names_not_read: [],
+                results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running deployments, the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures." }] : [] };
+            }
+            if (H < 3) return { status: "too_early", namespace: ns, history_days: H, no_app_metrics: false, gaps: [], results: [],
+              reason: "Nudgebee has application metrics of " + ns + " for " + H + " day" + (H > 1 ? "s" : "") + " only; gaps are judged from 3 days on" };
             // Per workload: the first label present names it.
             var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rows = {};
             (data.values || []).forEach(function (q) {
@@ -181,7 +202,7 @@ definition:
             var list = [], minor = 0, same = {};
             Object.keys(rows).sort().forEach(function (id) {
               var r = rows[id];
-              r.days = r.days.map(function (v) { return Math.round(v); });
+              r.days = r.days.slice(14 - H).map(function (v) { return Math.round(v); });
               r.total = r.days.reduce(function (a, b) { return a + b; }, 0);
               if (r.total < 1) return;
               if (r.total < 3) { minor++; return; }
@@ -199,8 +220,8 @@ definition:
               r.highest_day = day(r.days.indexOf(r.highest));
               r.median = Math.round(median);
               r.days_up = up.length;
-              r.shape = up.length >= 12 && r.highest <= 3 * median ? "standing"
-                : r.days.slice(0, 7).every(function (v) { return v === 0; }) ? "new" : "bursts";
+              r.shape = up.length >= Math.ceil(0.85 * H) && r.highest <= 3 * median ? "standing"
+                : H >= 6 && r.days.slice(0, Math.floor(H / 2)).every(function (v) { return v === 0; }) ? "new" : "bursts";
               r.alerts_status = data.alerts === null ? "not_read" : known[r.workload] ? "matched" : "not_matched";
               r.alerts = (received[r.workload] || []).slice(0, 8);
               r.key = r.workload + "|" + r.metric;
@@ -214,16 +235,14 @@ definition:
             });
             gaps.forEach(function (r) {
               var who = ns + "/" + (r.workload || "(no workload label)");
-              r.sentence = "`" + r.metric + "` on " + who + " rose by " + num(r.total) + " in the last 14 days, on " + r.days_up + " of 14 days; " +
+              r.sentence = "`" + r.metric + "` on " + who + " rose by " + num(r.total) + " in the last " + H + " days, on " + r.days_up + " of " + H + " days; " +
                 (r.shape === "standing" ? "about " + num(r.median) + " every day" : "highest " + num(r.highest) + " on " + r.highest_day) + ". " +
                 (r.alerts_status === "not_read" ? "The alerts received on it could not be read."
                   : r.alerts_status === "not_matched" ? "No alert received in that time names this workload."
                   : "Alerts received on this workload in that time: " + r.alerts.map(function (a) { return a.alert + " (" + a.events + ")"; }).join(", ") + ".");
             });
-            var own = one("own"), running = one("running");
             var res = gaps.map(function (r) { return { key: r.key, sentence: r.sentence }; });
-            if (own === 0 && running > 0) res.push({ key: "no_app_metrics", sentence: "None of the " + running + " running deployments in " + ns + " reports a metric of its own: only the cluster's own metrics (kube, container, node) were found, so no alert on application failures can fire there." });
-            return { status: "ok", namespace: ns, own_metrics: own, running_deployments: running, no_app_metrics: own === 0 && running > 0,
+            return { status: "ok", namespace: ns, history_days: H, running_deployments: running, no_app_metrics: false,
                      gaps: gaps, minor: minor, cut: cut, names_not_read: data.pick.not_read, results: res };
           })()
       timeout: "30s"
