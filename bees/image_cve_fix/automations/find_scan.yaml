@@ -1,0 +1,24 @@
+# Looks for a candidate scan of the same two images started on this account in the last 24 hours, for a
+# run whose plan has no scan_id for them (a reinstall, a lost plan): a scan can take over 30 minutes.
+# Read tier (it only reads the platform's kept result), so it runs without asking.
+summary: Find a recent candidate image scan by its images.
+slug: image_cve_fix__find_scan
+name: "Find a recent candidate scan"
+description: "Answers found, and when a scan of the candidate against the same running image started in the last 24 hours, its scan_id, status (running or done) and, when done, its result. Makes no change."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: image, type: string, required: true, description: "Candidate image, exactly as scan_candidate would be given it" }
+    - { id: baseline_image, type: string, required: true, description: "The image the workload runs now, exactly as in its spec" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: find
+      type: security.get_image_candidate_scan_by_image
+      params:
+        image: "{{ Inputs.image }}"
+        baseline_image: "{{ Inputs.baseline_image }}"
+        within_hours: 24
+      timeout: "2m"
+  timeout: "3m"

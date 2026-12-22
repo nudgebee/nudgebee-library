@@ -15,7 +15,7 @@ It never changes a cluster, and works only in the namespaces you list. That list
 
 Needs: a GitHub integration for the pull requests.
 
-New versions are scanned in your cluster: `scan_candidate` pulls the candidate image onto a node and scans it without running it. It runs on its own outside prod and asks first on prod.
+New versions are scanned in your cluster: `scan_candidate` pulls the candidate image onto a node and scans it without running it. It runs on its own outside prod and asks first on prod. After a reinstall it first looks for a scan of the same images from the last 24 hours and uses that one.
 
 Before installing:
 - Link the GitHub integration to every cluster account the task agent is installed on.

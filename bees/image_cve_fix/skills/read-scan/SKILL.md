@@ -19,6 +19,11 @@ with `read_scan` (`scan_id`), which answers `status` and, when done, the `result
   unanswered or was declined; you can't tell which. Ask again at most once.
 - Never ask `scan_candidate` again for an image and version whose `scan_id` is in the plan from the
   last 24 hours and came back `scanned` or is running: read that one.
+- A version with no `scan_id` in the plan (a first run after a reinstall, a lost plan): run `find_scan`
+  before `scan_candidate`. `found: true`: keep its `scan_id` in the plan and read it as if you had asked
+  for it: `running` is an open scan; `done` is read by its `outcome` (section 2), never by `done` alone,
+  as a failed scan is `done` too. One that is `deferred` or `failed` counts as one of the `scan_tries`,
+  and you may ask again now. `found: false`, or an error: ask `scan_candidate`.
 - Each ask adds one to the image's `scan_tries` for that version. At 2, stop asking: the image stays
   `pending` and its `next` says why it couldn't be scanned.
 

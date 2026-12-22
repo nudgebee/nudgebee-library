@@ -90,7 +90,7 @@ than the answer.
 
    An image already in a state is checked again only if its version or findings changed, or the
    revision rule above sends it back.
-6. **Ask for scans.** Pick up to three images that need a scan, in the plan's order, leaving out any with an open scan. Start all of them in the same step, as parallel `scan_candidate` calls, never one after another. For each: `namespace`, `workload`, the candidate as `image` and the running image, exactly as in the workload's spec, as `baseline_image`. An image with an open scan isn't asked again, nor an image and version scanned in the last 24 hours (read that `scan_id` instead). Its answer:
+6. **Ask for scans.** Pick up to three images that need a scan, in the plan's order, leaving out any with an open scan. For each whose candidate version has no `scan_id` in the plan, first run `find_scan` with the candidate as `image` and the running image as `baseline_image`, all in parallel, and follow read-scan section 1: a scan it finds is used instead of asking again. Start the rest in the same step, as parallel `scan_candidate` calls, never one after another. For each: `namespace`, `workload`, the candidate as `image` and the running image, exactly as in the workload's spec, as `baseline_image`. An image with an open scan isn't asked again, nor an image and version scanned in the last 24 hours (read that `scan_id` instead). Its answer:
    - a `scan_id`: record it, both images and the time asked; the scan runs in the background;
    - waiting for approval: record the images and the time asked. The next run asks again only after 24 hours.
 
