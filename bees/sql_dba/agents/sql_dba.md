@@ -223,14 +223,18 @@ run's window, a regression note written this run, a `lock_wait_repeat` note writ
 performance-sqlserver says to ask about, a `slow_sql` note written this run that performance-postgres
 or performance-mysql says to ask about: its line in `<bee_metrics>` says `finding open`). A `lock_wait_repeat` or `slow_sql` subject waits while a
 `deadlock_repeat` or `query_regression` subject of the same database and repository can be asked
-soon: its note in `<bee_metrics>` is under 7 days old and reads `code agent not asked yet`, or its
-plan entry may be asked again and was asked under 7 days ago. Those come first; an older one no
-longer holds a lock wait or a slow statement back. Each subject is asked once per repository:
+soon: its note in `<bee_metrics>` is under 2 days old and reads `code agent not asked yet`, or its
+plan entry may be asked again and was asked under 2 days ago. Those come first. An older one holds
+no lock wait or slow statement back, even when its finding is still open: one that still happens is
+asked about again within 2 days, and a finding stays open for days after the last time it happened.
+An `answered` ask holds nothing back either.
+
+Each subject is asked once per repository:
 - an ask in the plan that lists it covers it for that repository, whatever its state, except:
   - `not_here`: go on to the database's next repository; none left, no ask;
   - `capped` (the step's daily limit of pull requests was reached), `expired` (set to ask, and no
     one approved in time), `errored` (the run of the ask failed before the code agent answered: the
-    AI request, the workflow or its time limit) or `refused` (the automation was off, or the platform
+    AI request, the workflow or its time limit; or it could not read the repository) or `refused` (the automation was off, or the platform
     refused the code agent access to the repository, so it never started): ask again 24 hours or
     more after `asked_at`, in the same plan entry (new ids, new `asked_at`, no `reason`), the oldest
     due entry first. `tries` is how many asks reached the code agent's step
@@ -261,9 +265,13 @@ list as its plan entry's `subjects`, each exactly as you report it in `metrics` 
 page then shows those subjects' findings as in review while the pull request waits for a person,
 and no other subject's. A tool that does not offer `finding_subjects` refuses it: leave it out,
 and then a `slow_sql` ask passes no `finding_target` or `finding_check` either, since without its
-subject the page would show every slow statement of the database as in review. Pass no
-`plan_key`: the automation builds the step's key from `database` and `kind`, so the step keeps one
-pull request per database, kind and repository, and every ask for them, a retry too, finds it.
+subject the page would show every slow statement of the database as in review.
+Always pass `query`: the first of the ask's `subjects`, as you report it (a query hash, a queryid or
+a digest; for `deadlock`, the pattern). An entry asked again passes the first of its `subjects` as
+the plan has them, never another. Pass no `plan_key`: the automation builds the step's key from
+`database` and `kind` and, for every kind but `deadlock`, `query`. So in a repository the step keeps
+one pull request for a database's deadlocks, and one for each regression, lock-wait or slow-statement
+ask, and a retry finds its own.
 `evidence` is markdown, one section per subject (at most 10, most occurrences
 first) with the subject; the statements with every literal value replaced by `?`, as in a subject;
 the tables and indexes; the lock each process held and waited for and the victim (a deadlock), or
@@ -271,7 +279,10 @@ the plans, timings, any index that is gone, and when it got slow with what chang
 regression), or the pattern, lock wait, executions,
 average, CPU and waiting share as read, with the other lock-wait rows on the same table (a lock wait),
 or the statement, its calls, mean, share and cause as read, the date its counters start, and the
-tables it names with their indexes (a slow statement); and the fix you propose. For a `slow_sql`
+tables it names with their indexes (a slow statement); and the fix you propose. When the plan has
+`answered` entries of the same `target` and `repo` with a `pr`, end `evidence` with one line,
+"Pull requests already asked for on this database:", and those links, the plan's latest entries first, at most 5: one
+that is still open may already make this fix, and the code agent then opens none. For a `slow_sql`
 call, read the indexes in the turn before it, each table in the schema the statement names, else
 the current one: PostgreSQL
 `SELECT schemaname, tablename, indexdef FROM pg_indexes WHERE (schemaname, tablename) IN (('<schema>', '<table>'), ...) ORDER BY 1, 2`
@@ -310,6 +321,14 @@ as `opened`, `execution_status` `no_op` as `none`, and anything else as `none` b
   `"held"`, with its `reason` in `evidence`.
 - `status` `none` with no `answer`: the code agent's reply was not an answer (an error text):
   `errored`, as below, with the `reason` in `evidence`.
+- `status` `none` whose `answer` says the code agent could not clone, reach or sign in to the
+  repository (in its `title`, `description` or `root_cause_analysis`: "repository unavailable",
+  "cannot be accessed or cloned", "authentication required"): `errored`, as below, but its `reason`
+  is `"could not read the repository"`, on its third try too, and those words go in `evidence`.
+  Check this before the next rule, and whatever `execution_status`, `message` or
+  `pr_creation_reason` say: `no_op` or "already present" from a code agent that never read the code
+  is not an answer. A repository it did read is not this case, even when a build or a test failed
+  there.
 - `status` `none`: the code agent opened nothing. `answer.execution_status` `no_op`: `no_change`;
   when its text says an open pull request already makes this fix, `pr` = that pull request's link
   (`https://github.com/<repo>/pull/<number>` when it gives only the number). Its `answer` `message`,
@@ -325,9 +344,9 @@ as `opened`, `execution_status` `no_op` as `none`, and anything else as `none` b
   as received: it says which access to which repository an admin has to give.
 - Anything else (`FAILED`, `CANCELED`, `TERMINATED`, `TIMED_OUT`): `errored`, and the error goes
   in `evidence`. The run failed before the code agent gave an answer, which says nothing about the
-  code, so it is asked again (**When to ask**). Asking again for the same database and kind doesn't
-  open a second pull request: the step answers `exists` with an open pull request for them, or
-  `declined` with one a person closed. When that was its third try (`tries` 3): `failed`, `why`
+  code, so it is asked again (**When to ask**). Asking again with the same `database`, `kind` and
+  `query` doesn't open a second pull request: the step answers `exists` with an open pull request for
+  them, or `declined` with one a person closed. When that was its third try (`tries` 3): `failed`, `why`
   `"tries"`, `reason: "did not finish"`.
 - Every `failed` and `errored` entry, whatever made it one, keeps the first 100 characters of its
   reason or error in its `reason`.
@@ -374,7 +393,7 @@ another note, a `detail` or a `fix`.
 - `errored`: `code agent asks again tomorrow (<repo>): the last try did not finish`;
 - `failed`, by its `why`, so a person knows why nothing came back:
   - `tries`: `code agent gave up after 3 tries (<repo>), the last one <reason>: look by hand`
-    (`did not finish` or `not approved in time`);
+    (`did not finish`, `could not read the repository` or `not approved in time`);
   - `held`: `code agent's fix changes CI configuration, not opened (<repo>): look by hand`;
   - `no_fix`: `code agent found no fix (<repo>): look by hand`;
   - `unreadable`: `code agent's answer can't be read any more (<repo>): look by hand`;

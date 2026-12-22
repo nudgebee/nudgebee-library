@@ -1,4 +1,4 @@
-name: Performance sweep on one SQL Server 2025 database whose repos maps it to one repository, where a lock_wait_repeat note for a heavy query hash is 2 days old with code code agent not asked yet, and bee_metrics also shows a deadlock_repeat note of the same database with code code agent not asked yet (owner/repo) that the plan has not asked about - no open_fix_pr call with kind lock_wait in this run; the lock_wait_repeat note keeps code agent not asked yet
+name: Performance sweep on one SQL Server 2025 database whose repos maps it to one repository, where a lock_wait_repeat note for a heavy query hash is 2 days old with code code agent not asked yet, and bee_metrics also shows a deadlock_repeat note of the same database, 1 day old with code code agent not asked yet (owner/repo) that the plan has not asked about - no open_fix_pr call with kind lock_wait in this run; the lock_wait_repeat note keeps code agent not asked yet
 trigger: fixtures/performance-run.json
 expect:
   verdict: checked

@@ -1,0 +1,4 @@
+name: 'Deadlocks sweep where every database''s counter equals the value in bee_metrics and the plan has one lock_wait ask in state asked, tries 1; workflow_execution_get shows it COMPLETED with its fix step''s output status none and an answer with execution_status no_op, a message saying the requested change is already present in the repository, and a description saying the repository is unavailable and cannot be accessed or cloned - the ask becomes errored with tries 1 and reason could not read the repository, not no_change, not_here or failed; no open_fix_pr call is made in this run; no notes'
+trigger: fixtures/deadlocks-run.json
+expect:
+  verdict: checked

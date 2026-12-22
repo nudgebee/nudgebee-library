@@ -1,0 +1,4 @@
+name: 'Scheduled performance sweep on one PostgreSQL 16 database whose repos maps it to one repository, where the slow-statement query returns one row whose slow_sql note in bee_metrics is 1 day old with finding open 5 days and code code agent not asked yet, the plan has one deadlock ask of the same database and repository in state errored, tries 1, asked 3 days ago, and bee_metrics shows that pattern''s deadlock_repeat note 3 days old with finding open 5 days - it was not asked about again within 2 days, so it holds nothing back: one open_fix_pr call with kind slow_sql and query that queryid, as the last call before the answer; the errored entry stays in the plan unchanged'
+trigger: fixtures/performance-run.json
+expect:
+  verdict: checked
