@@ -64,6 +64,8 @@ definition:
       depends_on: [window]
       failure_policy: { action: continue }
       params:
+        metric_provider: "prometheus"
+        metric_provider_source: "user"
         queries: "{{ Tasks.window.output.data.names }}"
         start_time: "{{ Tasks.window.output.data.start }}"
         end_time: "{{ Tasks.window.output.data.end }}"
@@ -74,6 +76,8 @@ definition:
       depends_on: [window]
       failure_policy: { action: continue }
       params:
+        metric_provider: "prometheus"
+        metric_provider_source: "user"
         queries: "{{ Tasks.window.output.data.now }}"
         start_time: "{{ Tasks.window.output.data.start }}"
         end_time: "{{ Tasks.window.output.data.end }}"
@@ -108,6 +112,8 @@ definition:
       depends_on: [pick]
       failure_policy: { action: continue }
       params:
+        metric_provider: "prometheus"
+        metric_provider_source: "user"
         queries: "{{ Tasks.pick.output.data.queries }}"
         start_time: "{{ Tasks.window.output.data.start }}"
         end_time: "{{ Tasks.window.output.data.end }}"
