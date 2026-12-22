@@ -45,9 +45,11 @@ class MissingAlarmsProofTest(unittest.TestCase):
             self.assertIn("var LABELS = " + labels, text)
             self.assertIn("sum by (" + labels[1:-1].replace('"', "") + ")", text)
 
-    def test_nothing_runs_without_namespaces(self):
+    def test_an_earlier_install_can_update(self):
+        # A new required setting blocks the update of an install that has no value for it.
         with open(os.path.join(ROOT, "bees", "missing_alarms", ".bee", "bee.yaml")) as f:
-            self.assertTrue(yaml.safe_load(f)["settings"]["namespaces"]["required"])
+            settings = yaml.safe_load(f)["settings"]
+        self.assertEqual([k for k, v in settings.items() if v.get("required")], [])
 
     def test_changes_ask_everywhere(self):
         for name in ("create_rule", "remove_rule"):

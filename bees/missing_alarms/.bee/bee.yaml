@@ -13,8 +13,8 @@ settings:
   namespaces:
     type: string
     title: Namespaces
-    description: Comma-separated namespaces to check, at most 3. The task agent refuses to run without them.
-    required: true
+    # Not required: an install of an earlier version has none, and a required one would block its update.
+    description: Comma-separated namespaces to check, at most 3. Until they are set, the task agent stops at once and checks nothing.
   report_channel:
     type: channel
     title: Report channel
