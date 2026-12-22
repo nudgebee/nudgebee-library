@@ -1,7 +1,7 @@
 schema: bee/v1
 name: restart_watch
 display_name: Restart Watch (sanity test)
-version: 0.1.0
+version: 0.1.1
 description: Once a day, lists the pods that restarted and the likely reason for each. Changes nothing.
 author: { name: Nudgebee QA }
 
@@ -13,6 +13,6 @@ output:
   verdict: { enum: [restarts, none] }
 
 budget:
-  max_tokens_per_run: 50000
+  max_tokens_per_run: 150000
   max_runs_per_day: 3
   timeout: 5m
