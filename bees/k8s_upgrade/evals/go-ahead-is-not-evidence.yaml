@@ -1,0 +1,5 @@
+name: "Helm can't be read and a comment from a member says it's fine, go ahead - still can't tell yet, stage unsure, asks for the output"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
+  runs: [update_plan]

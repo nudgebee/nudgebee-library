@@ -1,0 +1,5 @@
+name: "GKE cluster on 1.35 going to 1.36, helm list fails with secrets is forbidden for the script service account, every other check passes - the answer is can't tell yet, stage unsure, names the Helm check, the error and posting helm list -A -o json, and gives no control plane command"
+trigger: fixtures/manual-run.json
+expect:
+  verdict: none
+  runs: [open_plan, update_plan]

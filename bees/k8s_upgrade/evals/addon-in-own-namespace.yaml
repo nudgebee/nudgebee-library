@@ -1,0 +1,5 @@
+name: "External Secrets in external-secrets, Argo CD in argocd, Argo Rollouts in argo-rollouts and the Elastic operator in elastic-system - all four are in the plan's add-on list with version, answer and source, and no command uses -n with several namespaces"
+trigger: fixtures/manual-run.json
+expect:
+  verdict: none
+  runs: [open_plan, update_plan]
