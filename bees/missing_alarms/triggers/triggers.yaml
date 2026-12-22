@@ -1,12 +1,10 @@
-# One daily sweep over the alerts the cluster sent. A person also starts a run from chat, for one
-# incident, or to create or remove a kept finding's rule.
+# One daily check of the chosen namespaces. A person also starts a run from chat, for one gap, or to
+# create or remove a finding's rule.
 triggers:
-  # Every day: the last 24 hours' failures where only the symptom alerted (7 days are listed, to
-  # tell chronic groups apart). Open proposals are re-proved in the same run.
-  - name: from_incidents
+  - name: coverage
     type: schedule
     params:
       cron: "0 4 * * *"
-      evidence: "Daily from_incidents sweep: symptom alerts seen in the last 24 hours, one case to proof, open proposals re-proved."
-    dedupe: "from_incidents"
+      evidence: "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist."
+    dedupe: "coverage"
     window: 20h

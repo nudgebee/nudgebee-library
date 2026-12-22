@@ -1,0 +1,5 @@
+name: "A rule whose second copy matches the namespace covers it"
+trigger: fixtures/one-copy-covers.json
+expect:
+  verdict: none
+  runs: [find_gaps]

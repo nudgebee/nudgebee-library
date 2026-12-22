@@ -1,18 +1,25 @@
 {
-  "chat": "@missing_alarms create shop/checkout missing_alarm:dependency_replicas_zero",
+  "chat": "@missing_alarms create payments/payments-api unwatched:payments_queue_expired_total",
+  "settings": {
+    "namespaces": "payments"
+  },
   "context": {
     "plan_open": [
       {
-        "t": "shop/checkout",
-        "c": "missing_alarm:dependency_replicas_zero",
-        "alert": "PaymentsApiDownWhileUsed",
-        "expr": "(max by (namespace)(kube_deployment_spec_replicas{deployment=\"payments-api\"}) == 0) and on(namespace) (max by (namespace)(kube_deployment_spec_replicas{deployment=\"checkout\"}) > 0)",
-        "for": "2m",
-        "sev": "warning",
-        "step": 60,
-        "series": "{\"namespace\": \"shop\"}",
-        "kind": "proven",
-        "e": "0a1b2c3d-0000-4000-8000-000000000001"
+        "t": "payments/payments-api",
+        "c": "unwatched:payments_queue_expired_total",
+        "ti": "No alert rule uses payments-api's expired requests",
+        "k": "payments-api|payments_queue_expired_total",
+        "rule": {
+          "alert": "PaymentsRequestsExpiring",
+          "expr": "sum by (namespace, k8s_deployment_name) (increase(payments_queue_expired_total{namespace=\"payments\"}[15m])) > 50",
+          "for": "2m",
+          "sev": "warning",
+          "step": 60,
+          "ns": "payments",
+          "m": "payments_queue_expired_total",
+          "w": "payments-api"
+        }
       }
     ]
   }

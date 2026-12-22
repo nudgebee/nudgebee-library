@@ -1,8 +1,8 @@
 schema: bee/v1
 name: missing_alarms                    # canonical: snake_case, fixed forever
 display_name: Alert Gap Finder
-version: 0.1.9
-description: Once a day, finds the failures on your Kubernetes cluster where only the symptoms alerted (a crash loop, errors, latency), works out what failed first, and measures an alert rule on that cause against the cluster's own last 14 days - how much earlier it would have fired, and every other time it would have fired. Each rule it can back with those numbers is listed on its page with the numbers, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Where the cause has no metric at all, it says which exporter to add instead. It works only from the alerts the cluster actually sent. Never changes routing or paging configuration.
+version: 0.2.0
+description: Once a day, compares the failures the workloads of the namespaces you choose report as metrics (dropped messages, timeouts, rejected requests) with the alert rules your cluster has, and lists the few gaps that matter - a failure no alert rule uses, a rule that leaves the namespace out, a failure that happens every day, a namespace that reports no metrics of its own - each with its last 14 days. For the clearest ones it measures an alert rule on those 14 days, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Never changes routing, paging configuration or a rule it did not create.
 author: { name: Nudgebee }
 
 install:
@@ -10,16 +10,21 @@ install:
   scope: [account]
 
 settings:
+  namespaces:
+    type: string
+    title: Namespaces
+    description: Comma-separated namespaces to check, at most 3. The task agent refuses to run without them.
+    required: true
   report_channel:
     type: channel
     title: Report channel
-    description: Where the daily sweep posts what changed (new rule proposals, proposals that no longer hold). Nothing is posted when nothing changed, and runs by hand never post.
+    description: Where the daily check posts what changed (new gaps, gaps that closed). Nothing is posted when nothing changed, and runs by hand never post.
 
 report:
   channel: report_channel
 
 output:                                 # summary, evidence and runs are built in
-  verdict: { enum: [proposed, none, partial] }
+  verdict: { enum: [gaps, none, partial, no_scope] }
   checked:
     type: array
     items:
@@ -47,8 +52,8 @@ output:                                 # summary, evidence and runs are built i
         severity: { enum: [info, warning] }
         title: { type: string }
         detail: { type: string }
-        # Where the detail is, word for word: the sentence prove_rule wrote with the rule body and
-        # its numbers. The platform copies it in, so no number in a proposal is retyped by the model.
+        # Where the detail is, word for word: the sentence find_gaps or measure_rule wrote with its
+        # numbers. The platform copies it in, so no number in a finding is retyped by the model.
         detail_from:
           type: object
           properties:
@@ -60,7 +65,7 @@ output:                                 # summary, evidence and runs are built i
           # No required keys: a reference with one missing would fail the whole run; the platform
           # drops it and keeps the finding.
         value: { type: number }
-        unit: { enum: [minutes, rules] }
+        unit: { enum: [failures, rules] }
         link: { type: string }
         state: { enum: [open, planned] }
         next: { enum: [review, ticket] }
@@ -87,28 +92,27 @@ output:                                 # summary, evidence and runs are built i
         fix: { type: string }
         links: { type: array, items: { type: string } }
       required: [target, check, subject, detail]
-  # Cases still to read, cases decided, open proposals and created rules, kept by the platform
-  # between sweeps.
+  # Open gaps, closed gaps and created rules, kept by the platform between daily checks.
   plan:
     type: object
 
-# Only sweeps keep their plan: a run by hand or from chat reads it, never moves it.
+# Only daily checks keep their plan: a run by hand or from chat reads it, never moves it.
 memory:
   plan_field: plan
   plan_from: schedule
 
-# One finding per proposal (target <namespace>/<workload>, check missing_alarm:<signal>), per
-# missing signal (check missing_signal:<technology>), and per created rule (check created:<alert>,
-# which offers "remove"). A proposal the daily re-proof could not reach is listed in skipped, so
-# it shows as not checked in this run instead of vanishing.
+# One finding per gap: target <namespace>/<workload>, check unwatched:<metric>, standing:<metric> or
+# skips_namespace:<alert>; target <namespace>, check no_app_metrics; and one per created rule (check
+# created:<alert>, which offers "remove"). A namespace that could not be read is listed in skipped, so
+# its findings show as not checked in this run instead of vanishing.
 findings:
   checked_field: checked
   skipped_field: skipped
   findings_field: findings
-  units: [minutes, rules]
+  units: [failures, rules]
   notes_field: notes
   outcome:
-    label: Alarms created
+    label: Gaps closed with an alert
     automation: create_rule
     unit: rules
     period: month
@@ -117,5 +121,5 @@ findings:
 budget:
   # Uncached input + output per run; input read from the prompt cache does not count.
   max_tokens_per_run: 300000
-  max_runs_per_day: 6                   # the daily sweep, plus chat runs (create, remove, one case)
+  max_runs_per_day: 6                   # the daily check, plus chat runs (create, remove, one gap)
   timeout: 30m                          # create_rule waits on the person's approval in its own run, not here

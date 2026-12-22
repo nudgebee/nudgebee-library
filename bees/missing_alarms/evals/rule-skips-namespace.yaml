@@ -1,0 +1,5 @@
+name: "An alert whose every copy leaves the namespace out is listed with the changed expression"
+trigger: fixtures/rule-skips-namespace.json
+expect:
+  verdict: gaps
+  runs: [find_gaps]

@@ -1,5 +1,0 @@
-name: "An alert that fired all week is chronic noise, not a case: no proof, no rule"
-trigger: fixtures/chronic-group.json
-expect:
-  verdict: none
-  runs: []

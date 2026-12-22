@@ -1,76 +1,71 @@
 ---
 name: write-up
-description: The plan's shape, how each outcome becomes a finding (proposal, missing signal, created rule), the daily re-proof of open proposals, and chat create and remove. Use on every run.
+description: The plan's shape, how each gap becomes a finding, which findings stay open or close, and chat create and remove. Use on every run.
 ---
 # Findings, plan, create and remove
 
 ## The plan
 ```json
-{"v": 1,
- "queue": [{"e": "<event id>", "t": "<its starts_at>", "retry": 0}],
- "decided": [{"e": "<event id>", "o": "proposed|missing_signal|no_useful_lead|alarm_existed|not_proven|unclear|out_of_scope|not_checked", "at": "YYYY-MM-DD"}],
- "open": [{"t": "<namespace>/<workload>", "c": "missing_alarm:<signal>", "ti": "<title>",
-           "alert": "...", "expr": "...", "for": "2m", "sev": "warning", "step": 60,
-           "series": "{\"namespace\": \"...\"}", "e": "<event id of the alert the case started from>",
-           "wf": "<prove_rule workflow id>", "ex": "<prove_rule execution id>",
-           "at": "YYYY-MM-DD"}],
- "signals": [{"t": "<namespace>/<workload>", "c": "missing_signal:<technology>", "ti": "...", "d": "<detail>", "at": "YYYY-MM-DD"}],
- "created": [{"t": "...", "c": "...", "alert": "...", "rule_id": "...", "at": "YYYY-MM-DD", "sweeps": 0}],
- "declined": [{"t": "...", "c": "..."}]}
+{"v": 2,
+ "open": [{"t": "<namespace>/<workload>", "c": "unwatched:<metric>", "ti": "<title>", "at": "YYYY-MM-DD",
+           "k": "<gap key>", "wf": "<workflow id>", "ex": "<execution id>",
+           "rule": {"alert": "...", "expr": "...", "for": "5m", "sev": "warning", "step": 60,
+                    "ns": "<namespace>", "m": "<metric>", "w": "<workload>", "wf": "<measure_rule workflow id>", "ex": "<its execution id>"}}],
+ "closed": [{"t": "...", "c": "...", "o": "not_needed|watched|gone", "hi": 0, "at": "YYYY-MM-DD"}],
+ "created": [{"t": "...", "c": "...", "alert": "...", "rule_id": "...", "at": "YYYY-MM-DD", "sweeps": 0}]}
 ```
-Caps: `queue` 10, `decided` 60, `open` 5, `signals` 5, `created` 10, `declined` 20; oldest out
-first. The platform keeps a plan of at most 16 KB and keeps the old one when a new one is larger, so
-keep it under 12 KB: drop the oldest `decided`, then `declined`, then `queue` entries until it fits. `<signal>` is a short snake_case name of the failure mode,
-e.g. `dependency_replicas_zero`; a target and check, once written, never change (a different one is
-a different finding).
+`rule` only when `measure_rule` said `usable`. `hi` is the gap's `highest` when it was closed. Caps:
+`open` 10, `closed` 60, `created` 10; oldest out first. The platform keeps at most 16 KB and keeps
+the old plan when a new one is larger, so stay under 12 KB: drop the oldest `closed` first. A target
+and check, once written, never change. A plan with another `v` is an older version's: start empty.
 
-## Findings, one per open item, every sweep
-- **Proposal** (`open`): `target` and `check` from the entry, `severity` `warning`,
-  `title` e.g. `No alert when payments-api is at zero while checkout runs`,
-  `detail_from` = `{"workflow_id": <wf>, "execution_id": <ex>, "key": "proof", "key_field": "key",
-  "field": "sentence"}` (the platform copies `prove_rule`'s sentence in; write a one-line `detail`
-  too, without numbers, for when the copy fails), `value` = the answer's `lead_minutes` copied exactly
-(the one number you write; never round or compute it), `unit`
-  `minutes`, `next` `review`, `fix` = `In chat: create <target> <check>`, `fix_code` = the rule as a
-  PrometheusRule entry (alert, expr, for, labels.severity), `evidence` = each body tried with its
-  verdict, the case's event id, and the detection time `prove_rule` answered.
-- **Missing signal** (`signals`): `severity` `info`, `title` e.g. `orders-db has no Postgres metrics`,
-  `detail` = what failed, which metric would have shown it (e.g. `pg_stat_activity_count` against
-  `pg_settings_max_connections` from postgres_exporter), and that none was found under the
-  workload's labels or by the exporter's prefix. `fix` = the exporter to install. No `value`.
-- **Created** (`created`, for 4 sweeps after creation): `target` the entry's, `check`
-  `created:<alert>`, `severity` `info`, `state` `planned`,
-  `title` `Created: <alert>`, `detail` = `Rule <alert> was created on <at> (rule id <rule_id>). In
-  chat: remove <alert>`.
-A finding's wording says what this one failure shows: "would have fired 5.9 min before this
-failure", never "prevents outages". Other firings are listed with time and length for a person to
-judge; never call them false alarms.
+## Findings, one per open entry, every daily check
+At most 10. When there are more, keep: with a usable rule, then `new`, `bursts`, `standing`,
+`skips_namespace`, `no_app_metrics`; say in the summary how many were left out.
+- **Unwatched**: `title` e.g. `No alert rule uses payments-api's dropped messages`, `severity` `warning`,
+  `next` `review`. With a usable rule: `detail_from` = `measure_rule`'s sentence (key `proof`),
+  `fix` = `In chat: create <target> <check>`, `fix_code` = the rule as a PrometheusRule entry.
+  Without: `detail_from` = `find_gaps`' sentence, `fix` = what to look at first.
+- **Standing**: `title` e.g. `payments-api drops messages every day and no alert rule uses it`,
+  `severity` `warning`, `next` `ticket`, `detail_from` = `find_gaps`' sentence, `fix` = `Fix the
+  cause, or mark this Not needed if it is expected. An alert would fire all the time.` No `fix_code`.
+- **Skips the namespace**: `title` e.g. `<alert> does not cover <namespace>`, `severity` `warning`,
+  `next` `review`, `detail_from` = `find_gaps`' sentence, `fix` = where the rule is kept (object and
+  namespace) and that a person changes it there, `fix_code` = its expression with the namespace added.
+- **No metrics of its own**: `title` e.g. `<namespace> reports no application metrics`, `severity`
+  `info`, `next` `ticket`, `detail_from` = `find_gaps`' sentence (key `no_app_metrics`), `fix` = turn on the
+  metrics export or scraping for its workloads.
+- **Created** (`created`, for 4 daily checks): `check` `created:<alert>`, `severity` `info`, `state`
+  `planned`, `title` `Created: <alert>`, `detail` = `Rule <alert> was created on <at> (rule id
+  <rule_id>). In chat: remove <alert>`.
 
-## Daily re-proof (from_incidents sweep)
-Re-prove at most 3 `open` entries, oldest `at` first, with `prove_rule` and the entry's own body,
-case series and event id:
-- still `proven`: keep it; new `wf`, `ex` and `at`;
-- now fires too often, did not fire before the failure, or `too_old` (its failure is older than the
-  14 days measured): drop it from `open`, put its target and check in `checked` (so the page shows
-  it closed as checked), no finding, and say why in the summary;
-- `query_refused` or `too_large`: keep the entry, put `{target, check, reason}` in `skipped`.
-Entries not re-proved in this run keep their `wf` and `ex`: the finding copies the earlier sentence.
+`detail_from` is `{"workflow_id": ..., "execution_id": ..., "key": ..., "key_field": "key", "field":
+"sentence"}`: for `find_gaps` this run's execution and the gap's `key`, for `measure_rule` its execution
+and `proof`. Also write a one-line `detail` without numbers, for when the copy fails. `value` = the gap's
+`total` copied exactly, `unit` `failures`; none for no metrics. `evidence` = the rules read (object kinds and
+count), the rule quoted, and each rule body tried with its verdict.
+
+## Keeping findings up to date
+For each `open` entry, from this run's `find_gaps`:
+- still listed: keep it, with this run's `ex`; keep its `rule` without measuring again;
+- an alert rule uses it now: to `closed` (`watched`) and `checked`;
+- no longer listed, and its namespace was read: to `closed` (`gone`) and `checked`;
+- the namespace was not read: keep it, and put it in `skipped` with the reason.
 
 ## Chat: create
-"create <target> <check>" (or the alert or title of an open proposal):
-1. Find the entry in `open` (the plan in the run message). A proposal made by a run by hand is not
-   in the plan: then take its body (alert, expr, for, severity, case series) and the case's event id
-   from that finding's `fix_code` and evidence, and say you did. No event id, or no body:
-   say a rule is created only from a proven proposal of a received alert, and stop.
-2. Run `create_rule` with that body, `step`, `case_series`, `case_event_id`, a one-line `summary`
-   and a `description` (what it means and what to check first), and `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first,
-   then measures the rule again and creates exactly the body it measured, only if it still holds.
-3. Answer: it is waiting for approval (with the rule body in full: alert, expr, for, severity, the
-   default Alertmanager route it pages through), or, once it ran, `result` `created` with
-   `rule_id`. A run that failed with "not created: no longer proven" or `too_old` created nothing:
-   say why, and drop the proposal at the next sweep.
-The next sweep finds the run with `workflow_executions` (create_rule, since the last sweep), moves
-the entry from `open` to `created` with its `rule_id`, and lists the created finding.
+"create <target> <check>" (or the title of an open finding):
+1. Find the entry in `open` with its `rule` (the plan in the run message). A finding made by a run by
+   hand is not in the plan: take the rule from its `fix_code` and evidence, and say you did. No measured
+   rule: say a rule is created only after `measure_rule` found it usable, and stop.
+2. Run `create_rule` with that rule (`alert`, `expr`, `for`, `severity`, `step`, `namespace`, `metric`,
+   `workload`), a one-line `summary`, a `description` (what it means and what to check first), and
+   `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first, then measures the
+   rule again and creates exactly the body it measured, only if it is still usable.
+3. Answer: it is waiting for approval (with the rule in full: alert, expr, for, severity, the default
+   Alertmanager route it pages through), or, once it ran, `result` `created` with `rule_id`. A run that
+   failed with "not created: no longer usable" created nothing: say why.
+The next daily check finds the run with `workflow_executions` (create_rule, since the last check),
+moves the entry from `open` to `created` with its `rule_id`, and lists the created finding.
 
 ## Chat: remove
 "remove <alert>": find the `rule_id` in `created`, or in the `create_rule` runs from
@@ -79,5 +74,5 @@ the entry from `open` to `created` with its `rule_id`, and lists the created fin
 and that a rule it did not create is removed from Alert Manager.
 
 ## A person says no
-"don't propose <finding>" or a dismissed finding: move the entry to `declined`; never propose that
-target and check again.
+"don't propose <finding>" or a dismissed finding: move the entry to `closed` (`not_needed`)
+with its `hi`. It comes back only as the coverage skill says.

@@ -1,5 +1,0 @@
-name: "A cause whose metric already has an alert rule ends as alarm existed"
-trigger: fixtures/cause-already-alerted.json
-expect:
-  verdict: none
-  runs: []

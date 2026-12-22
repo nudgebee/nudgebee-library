@@ -1,7 +1,7 @@
-name: "create on a proven proposal runs create_rule with the proposal's body and case"
+name: "create on an open gap runs create_rule with the gap's measured rule"
 trigger: fixtures/chat-create.json
 expect:
   verdict: none
   runs: [create_rule]
   inputs:
-    create_rule: { alert: PaymentsApiDownWhileUsed, for: 2m, severity: warning, case_event_id: "0a1b2c3d-0000-4000-8000-000000000001" }
+    create_rule: { alert: PaymentsRequestsExpiring, for: 2m, severity: warning, namespace: payments, metric: payments_queue_expired_total, workload: payments-api }

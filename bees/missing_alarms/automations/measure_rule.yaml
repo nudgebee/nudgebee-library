@@ -1,87 +1,55 @@
-# Measures one candidate alert rule, exactly as it would ship, on the account's own last 14 days.
-# Read tier (it only queries metrics), so it runs without asking.
+# Answers whether one alert rule would have been worth having: evaluates its expression and `for` on
+# the account's own metrics over the last 14 days, the way Prometheus would fire it, and compares
+# the firings with the days the failure counter rose. Makes no change.
 #
-# FIRE is when the rule would fire: its expression true at every evaluation of its `for` window,
-#   count_over_time((expr)[for+step:step]) >= for/step + 1
-# which is Prometheus' `for` with the rule evaluated every `step` (a blip shorter than `for` does
-# not fire). The expression is never rewritten: what is measured is what ships.
-#
-# - Noise: 14 instant queries, one per 24 hours, count_over_time((FIRE)[1d:step] offset <k>d), in
-#   one step. Fleet-wide 7- and 14-day queries are refused by the store; one-day ones are not.
-# - Episodes: for each 24 hours that fired, on at most 20 series, a range query of FIRE over it
-#   gives each firing's start and length.
-# - Detection: case_event_id is read back as a received alert of this account; detection is the
-#   earliest alert on its workload in the 24 h up to it (events.group), or that alert itself. An
-#   id that is no such alert fails the run: a rule is only ever measured against a real alert.
-# - Lead: a range query of FIRE over the 6 hours before detection; the
-#   first firing of the case's series.
+# - FIRE is count_over_time((expr)[for+step:step]) >= for/step + 1: true when expr held at every
+#   evaluation for the whole `for`.
+# - Noise: 14 one-day queries of FIRE; days that fired are read again as a range to list each
+#   firing. A firing is one unbroken run of one series of the rule's answer.
+# - Days are the 24-hour windows ending at the last full hour, the same as find_gaps'.
 #
 # Verdicts:
-#   proven         fired before detection on the case's series, by at least
-#                  one step, and outside the case it fired at most 600 minutes and on at most 20
-#                  series on any day;
-#   not_proven     it did not fire before detection, was already firing when the 6-hour lead window
-#                  opened, or fires too often;
-#   too_coarse     `for` is under 2 steps or not a whole number of steps: the run fails at its
-#                  first step with an error that starts "too_coarse:";
-#   too_large      a day's answer holds over 500 firing series: too many to judge;
-#   too_old        the failure is older than the 14 days measured (13 days, so its window fits);
-#   query_refused  the store refused or failed a query.
-# The sentence (step proof, key "proof", field sentence) states the rule body and the numbers; the
-# task agent's finding copies it word for word with detail_from. The answer is decide.data.
+#   usable            it fired on the day the counter rose most, at most 5 times in the 14 days, and
+#                     for at most 60 minutes on any day besides its longest firing;
+#   never_fired       it would not have fired at all: a quiet rule is not shown to be a useful one;
+#   missed_worst_day  it fired, but not on the day the counter rose most;
+#   too_noisy         more than 5 firings, over 60 minutes on a day, or over 20 series in a day;
+#   no_failure        the counter did not rise on that workload;
+#   too_large         a day's answer holds over 500 firing series;
+#   query_refused     the store refused or failed a query;
+#   too_coarse        `for` is under 2 steps or not a whole number of steps: the run fails at its
+#                     first step with an error that starts "too_coarse:".
+# The threshold is chosen from the same 14 days, so usable says it would have worked, not that it
+# will. The sentence (step proof, key "proof", field sentence) is copied into the finding with
+# detail_from. The answer is decide.data.
 #
 # create_rule repeats these steps (tasks plan to proof) unchanged; tests/test_missing_alarms.py
 # fails when the two drift.
-summary: Measure one alert rule, as it would ship, on the account's last 14 days - how often it fires, each firing, and how early it fires before a failure.
-slug: missing_alarms__prove_rule
+summary: Measure one alert rule, as it would ship, on the account's last 14 days - each time it would have fired, next to how much the failure rose.
+slug: missing_alarms__measure_rule
 name: "Measure an alert rule"
-description: "Evaluates an alert rule's expression and for on the account's own metrics for the last 14 days, the way Prometheus would fire it, and answers proven, not_proven, too_large or query_refused (too_coarse fails the run) with one sentence of the numbers. Makes no change."
+description: "Evaluates an alert rule's expression and for on the account's own metrics for the last 14 days, the way Prometheus would fire it, and answers whether it is usable: it fires on the day the failure rose most and at most 5 times. Makes no change."
 version: 1.0.0
 definition:
   version: "v1"
   inputs:
     - { id: alert, type: string, required: true, description: "The rule's alert name" }
-    - { id: expr, type: string, required: true, description: "The rule's PromQL expression, exactly as it would ship" }
-    - { id: for, type: string, required: true, description: "The rule's for, e.g. 2m; a whole number of steps, at least 2" }
+    - { id: expr, type: string, required: true, description: "The rule's PromQL expression, exactly as it would ship; it must use the metric" }
+    - { id: for, type: string, required: true, description: "The rule's for, e.g. 5m; a whole number of steps, at least 2" }
     - { id: severity, type: string, required: false, default: "warning", description: "critical or warning" }
     - { id: step, type: number, required: false, default: 60, description: "Evaluation interval in seconds" }
-    - { id: case_series, type: string, required: false, default: "{}", description: "JSON object of the labels that pick the case's series in the rule's answer, e.g. {\"namespace\": \"shop\"}; empty picks by the alert's namespace" }
-    - { id: case_event_id, type: string, required: true, description: "Id of the received alert the case started from; its workload and start time are read from it, never typed" }
+    - { id: namespace, type: string, required: true, description: "The gap's namespace" }
+    - { id: metric, type: string, required: true, description: "The failure counter the rule is for, as find_gaps named it" }
+    - { id: workload, type: string, required: true, description: "The gap's workload, as find_gaps named it" }
   triggers:
     - type: manual
   tasks:
-    # The failure is a received alert, read by its id: an id that is not an alert of this account
-    # fails the run here, so nothing is measured or created without one.
-    - id: case
-      type: events.get_analysis
-      params:
-        event_id: "{{ Inputs.case_event_id }}"
-      timeout: "1m"
-    # Its detection time is looked up, never typed: the earliest alert received on the failing
-    # workload in the 24 hours up to that alert (events.group's window is whole days).
-    - id: first
-      type: events.group
-      depends_on: [case]
-      failure_policy: { action: continue }
-      params:
-        group_by: "subject"
-        filters:
-          equals:
-            subject_namespace: ["{{ Tasks.case.output.event.subject_namespace }}"]
-            subject_owner: ["{{ Tasks.case.output.event.subject_owner }}"]
-            finding_type: ["issue"]
-        days: 1
-        end: "{{ Tasks.case.output.event.starts_at }}"
-        bucket: "day"
-        limit: 20
-      timeout: "1m"
     - id: plan
       type: data.transform
-      depends_on: [case, first]
       params:
         scriptType: javascript
         input: >-
-          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "series": {{ Inputs.case_series | default("{}") | to_json }}, "event": {{ Tasks.case.output.event | to_json }}, "first_status": "{{ Tasks.first.status }}", "first": {% if Tasks.first.status == 'COMPLETED' and Tasks.first.output %}{{ Tasks.first.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
+          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.namespace | to_json }}, "metric": {{ Inputs.metric | to_json }}, "workload": {{ Inputs.workload | to_json }}}
         expression: |
           (function () {
             function secs(d) {
@@ -112,33 +80,23 @@ definition:
             var step = Number(data.step) || 60, f = secs(data["for"]);
             if (isNaN(f)) throw new Error("for must be a duration such as 2m");
             if (step < 15 || step > 300) throw new Error("step must be 15 to 300 seconds");
-            var series = {};
-            try { series = JSON.parse(String(data.series || "{}")) || {}; } catch (e) { throw new Error("case_series must be a JSON object"); }
-            if (typeof series !== "object" || Array.isArray(series)) throw new Error("case_series must be a JSON object");
-            var ev = data.event || {}, ns = String(ev.subject_namespace || ""), owner = String(ev.subject_owner || "");
-            if (Object.keys(series).length === 0 && ns) series = { namespace: ns };
-            // Detection: the case's alert, or the earliest alert on its workload in the 24 h before it.
-            // An alert with no owner is matched to no other one.
-            var det = Date.parse(String(ev.starts_at || "")) / 1000;
-            if (!ev.id || isNaN(det)) throw new Error("no_alert: case_event_id is not a received alert of this account");
-            var detFrom = "the " + (ev.aggregation_key || "alert") + " alert on " + (ns ? ns + "/" : "") + (owner || ev.subject_name);
-            if (data.first_status !== "COMPLETED") detFrom += " (earlier alerts could not be read)";
-            if (ns && owner) (data.first || []).forEach(function (g) {
-              var t = Date.parse(String(g.first_seen || "")) / 1000, name = (g.alertnames || [])[0] || "";
-              if (!isNaN(t) && t < det) { det = t; detFrom = "the first alert on " + ns + "/" + owner + (name ? " (" + name + ")" : ""); }
-            });
+            var ns = String(data.ns || "").trim(), metric = String(data.metric || "").trim(), wl = String(data.workload || "").trim();
+            if (!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(ns)) throw new Error("namespace must be one Kubernetes namespace name");
+            if (!/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(metric)) throw new Error("metric must be a metric name");
+            if (!wl) throw new Error("workload is required, as find_gaps named it");
+            if (expr.indexOf(metric) < 0) throw new Error("expr must use the metric " + metric);
             var body = { alert: alert, expr: expr, "for": String(data["for"]).trim(), severity: sev, step: step };
             // The run fails with this message; the task agent reads it as the verdict too_coarse.
             if (f < 2 * step || f % step !== 0) throw new Error("too_coarse: for must be a whole number of " + step + "s steps, at least 2");
             var fire = "count_over_time((" + expr + ")[" + (f + step) + "s:" + step + "s]) >= " + (f / step + 1);
-            // Days end at the last whole step before now, so the 14 days are the same for every query.
-            var end = Math.floor(Date.now() / 1000 / step) * step, queries = {};
+            // Days are find_gaps' days: 24-hour windows ending at the last full hour.
+            var end = Math.floor(Date.now() / 3600000) * 3600, queries = {};
             for (var k = 0; k < 14; k++) {
               queries["d" + (k < 10 ? "0" : "") + k] = "count_over_time((" + fire + ")[1d:" + step + "s]" + (k ? " offset " + k + "d" : "") + ")";
             }
-            var le = Math.floor(det / step) * step, lead = { start: iso(le - 6 * 3600), end: iso(le) };
-            return { body: body, fire: fire, series: series, det: det, det_from: detFrom, end_unix: end,
-                     end: iso(end), start: iso(end - 3600), queries: queries, lead: lead };
+            var counter = { counter: "sum by (k8s_deployment_name, deployment, app, service_name, service, job) (increase(" + metric + '{namespace="' + ns + '"}[1d]))' };
+            return { body: body, fire: fire, ns: ns, metric: metric, workload: wl, end_unix: end, end: iso(end), start: iso(end - 3600),
+                     first_day: iso(end - 13 * 86400), queries: queries, counter: counter };
           })()
       timeout: "30s"
     - id: noise
@@ -152,16 +110,16 @@ definition:
         instant: true
         step_interval: "{{ Tasks.plan.output.data.body.step }}"
       timeout: "4m"
-    - id: lead
+    # How much the failure counter rose on each of the same days.
+    - id: counter
       type: observability.metrics
       depends_on: [plan]
       failure_policy: { action: continue }
       params:
-        queries:
-          query: "{{ Tasks.plan.output.data.fire }}"
-        start_time: "{{ Tasks.plan.output.data.lead.start }}"
-        end_time: "{{ Tasks.plan.output.data.lead.end }}"
-        step_interval: "{{ Tasks.plan.output.data.body.step }}"
+        queries: "{{ Tasks.plan.output.data.counter }}"
+        start_time: "{{ Tasks.plan.output.data.first_day }}"
+        end_time: "{{ Tasks.plan.output.data.end }}"
+        step_interval: 86400
       timeout: "2m"
     # Which days need their firings listed: those that fired, on at most 20 series.
     - id: days
@@ -250,7 +208,7 @@ definition:
       timeout: "10m"
     - id: decide
       type: data.transform
-      depends_on: [plan, noise, lead, episodes]
+      depends_on: [plan, noise, counter, episodes]
       # A for-each with no items is skipped, and a skipped step skips every step after it unless it
       # has an if: this one must always run, so every run answers a verdict.
       if: "true"
@@ -261,21 +219,14 @@ definition:
           "noise_status": "{{ Tasks.noise.status }}",
           "noise_error": {{ Tasks.noise.error | default("") | to_json }},
           "fired": {{ Tasks.days.output.data.fired | to_json }},
-          "lead_status": "{{ Tasks.lead.status }}",
-          "lead_error": {{ Tasks.lead.error | default("") | to_json }},
-          "lead": {% if Tasks.lead.status == 'COMPLETED' and Tasks.lead.output %}{{ Tasks.lead.output.metrics | to_json }}{% else %}null{% endif %},
+          "counter_status": "{{ Tasks.counter.status }}",
+          "counter": {% if Tasks.counter.status == 'COMPLETED' and Tasks.counter.output %}{{ Tasks.counter.output.metrics | to_json }}{% else %}null{% endif %},
           "episodes": {% if Tasks.episodes.output %}{{ Tasks.episodes.output | to_json }}{% else %}[]{% endif %}}
         expression: |
           (function () {
             var p = data.plan, b = p.body, step = b.step;
             function hm(t) { return new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ") + "Z"; }
             function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
-            function mins(s) { return Math.round(s / 6) / 10; }
-            function isCase(labels) {
-              var keys = Object.keys(p.series || {});
-              if (keys.length === 0) return true;
-              return keys.every(function (k) { return String((labels || {})[k]) === String(p.series[k]); });
-            }
             // The labels a person reads first: where it is and what, never the scrape plumbing.
             var NOISE = /^(__name__|cluster|instance|job|endpoint|service|prometheus|otel_.*|container_id|uid|pod_template_hash)$/;
             var FIRST = ["namespace", "deployment", "statefulset", "daemonset", "job_name", "pod", "container"];
@@ -289,30 +240,34 @@ definition:
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
-              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", detection_time: new Date(p.det * 1000).toISOString(), detection_from: p.det_from || "" };
+              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", metric: p.metric, workload: p.workload };
               for (var k in (extra || {})) r[k] = extra[k];
               var text = "Rule " + rule + ". " + why;
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
               return r;
             }
-            if (p.det < p.end_unix - 13 * 86400) return answer("too_old", "Not measured: the failure (" + hm(p.det) + ") is older than the 14 days measured; a new failure is needed to measure it again.");
             if (data.noise_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the 14-day noise queries (" + String(data.noise_error).slice(0, 200) + ").");
             var bigDay = null;
             Object.keys(data.fired).forEach(function (k) { if (data.fired[k].series > 500) bigDay = k; });
             if (bigDay) return answer("too_large", "Not measured: it fires on " + data.fired[bigDay].series + " series in one day, too many to judge.");
 
-            // Lead: the first firing of the case's series in the 6 hours before detection.
-            var leadSec = null, firstFire = null;
-            if (data.lead_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the lead query (" + String(data.lead_error).slice(0, 200) + ").");
-            (data.lead || []).forEach(function (q) {
+            if (data.counter_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the query on " + p.metric + ".");
+            // The counter per day on the workload, days[0] the oldest, as find_gaps reads it.
+            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rose = [];
+            for (var i = 0; i < 14; i++) rose.push(0);
+            function dayOf(t) { return 13 - Math.floor((p.end_unix - t) / 86400); }
+            (data.counter || []).forEach(function (q) {
               (q.payload || []).forEach(function (r) {
-                if (!isCase(r.metric)) return;
-                (r.timestamps || []).forEach(function (t, i) {
-                  if (Number(r.values[i]) > 0 && (firstFire === null || ts(t) < firstFire)) firstFire = ts(t);
+                var l = r.metric || {}, k = LABELS.filter(function (x) { return l[x]; })[0];
+                if (!k || l[k] !== p.workload) return;
+                (r.timestamps || []).forEach(function (t, n) {
+                  var d = 13 - Math.round((p.end_unix - ts(t)) / 86400), v = Number(r.values[n]);
+                  if (d >= 0 && d < 14 && v > 0) rose[d] += v;
                 });
               });
             });
-            if (firstFire !== null) leadSec = p.det - firstFire;
+            var top = Math.max.apply(null, rose), topDay = rose.indexOf(top);
+            if (!(top > 0)) return answer("no_failure", "Not measured: " + p.metric + " did not rise on " + p.ns + "/" + p.workload + " in the last 14 days, so there is nothing to test the rule against.");
 
             // Episodes: runs of firing points, per series, on the days that fired.
             // A for-each step's output is its list of iteration outputs (older engines wrap it in results).
@@ -331,34 +286,28 @@ definition:
               var j = joined.filter(function (x) { return JSON.stringify(x.l) === JSON.stringify(e.l) && e.s - x.e <= step; })[0];
               if (j) { j.e = Math.max(j.e, e.e); } else joined.push({ s: e.s, e: e.e, l: e.l });
             });
-            // The case's own firing: on its series, starting in the 6 hours before detection. It may run on
-            // while the failure lasts. A firing that started earlier is not this failure's: it counts.
-            var outside = joined.filter(function (e) {
-              return !(isCase(e.l) && e.s > p.det - 6 * 3600 && e.s <= p.det);
-            });
             var tooMany = Object.keys(data.fired).filter(function (k) { return data.fired[k].series > 20; });
-            var perDay = {};
-            outside.forEach(function (e) {
-              var d = new Date(e.s * 1000).toISOString().slice(0, 10);
-              perDay[d] = (perDay[d] || 0) + (e.e - e.s + step) / 60;
+            // Minutes firing per day, without the longest firing: a real failure may last.
+            function len(e) { return (e.e - e.s + step) / 60; }
+            var longest = null, perDay = {}, worst = 0, onTop = false;
+            joined.forEach(function (e) {
+              if (longest === null || len(e) > len(longest)) longest = e;
+              if (dayOf(e.s) <= topDay && dayOf(e.e) >= topDay) onTop = true;
             });
-            var worst = 0;
-            Object.keys(perDay).forEach(function (d) { worst = Math.max(worst, perDay[d]); });
-            var list = outside.slice(0, 10).map(function (e) {
-              return hm(e.s) + " for " + Math.round((e.e - e.s + step) / 60) + " min on " + lbl(e.l);
+            joined.forEach(function (e) { if (e !== longest) { var d = dayOf(e.s); perDay[d] = (perDay[d] || 0) + len(e); worst = Math.max(worst, perDay[d]); } });
+            var list = joined.slice(0, 10).map(function (e) {
+              return hm(e.s) + " for " + Math.round(len(e)) + " min on " + lbl(e.l) + " (the counter rose by " + Math.round(rose[dayOf(e.s)] || 0) + " that day)";
             });
-            var epText = outside.length === 0 ? "no other firing in the last 14 days"
-              : outside.length + " other firing" + (outside.length > 1 ? "s" : "") + " in the last 14 days: " + list.join("; ") + (outside.length > 10 ? "; …" : "");
-            var extra = { lead_minutes: leadSec === null ? null : mins(leadSec), first_fire: firstFire === null ? "" : hm(firstFire),
-                          outside_episodes: outside.length, worst_day_minutes: Math.round(worst), episodes: list };
-            if (tooMany.length) return answer("not_proven", "Fires too often: on more than 20 series in one day in the last 14 days.", extra);
-            if (worst > 600) return answer("not_proven", "Fires too often: " + Math.round(worst) + " minutes of firing outside this failure, from firings that started on one day; " + epText + ".", extra);
-            // Firing already when the 6-hour lead window opens: the rule is on before the failure began,
-            // so its lead says nothing.
-            if (firstFire !== null && firstFire <= Date.parse(p.lead.start) / 1000 + step) return answer("not_proven", "Not proven: on the failure's series it was already firing 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
-            if (leadSec === null) return answer("not_proven", "Not proven: it did not fire in the 6 hours before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
-            if (leadSec < step) return answer("not_proven", "No useful lead: it first fired at " + hm(firstFire) + ", under one step before the failure was alerted (" + hm(p.det) + "); " + epText + ".", extra);
-            return answer("proven", "Measured on this account's metrics, evaluated every " + step + "s: it would have fired at " + hm(firstFire) + ", " + mins(leadSec) + " min before the failure was first alerted (" + hm(p.det) + ", " + p.det_from + "); " + epText + ". Other firings may be real; each is listed for a person to judge.", extra);
+            var topText = p.metric + " rose most in the 24 hours to " + hm(p.end_unix - (13 - topDay) * 86400) + ", by " + Math.round(top);
+            var epText = joined.length === 0 ? "it would not have fired in the last 14 days"
+              : "it would have fired " + joined.length + " time" + (joined.length > 1 ? "s" : "") + " in the last 14 days: " + list.join("; ") + (joined.length > 10 ? "; …" : "");
+            var extra = { firings: joined.length, worst_day_minutes: Math.round(worst), highest_day_rise: Math.round(top), fired_on_highest_day: onTop, episodes: list };
+            if (tooMany.length) return answer("too_noisy", "Fires too often: on more than 20 series in one day in the last 14 days.", extra);
+            if (joined.length === 0) return answer("never_fired", "Not shown to work: " + epText + "; " + topText + ".", extra);
+            if (joined.length > 5) return answer("too_noisy", "Fires too often: " + epText + ".", extra);
+            if (worst > 60) return answer("too_noisy", "Fires too long: " + Math.round(worst) + " minutes on one day besides its longest firing; " + epText + ".", extra);
+            if (!onTop) return answer("missed_worst_day", "Misses the worst day: " + topText + ", and it did not fire then; " + epText + ".", extra);
+            return answer("usable", "Measured on this account's metrics, evaluated every " + step + "s: " + epText + ". " + topText + ".", extra);
           })()
       timeout: "30s"
     # detail_from reads a list item from a step's output: this one-item step holds the sentence
@@ -381,5 +330,5 @@ definition:
       timeout: "1m"
   # No output on purpose: the run's result is then every step's output by step id, the only place
   # a for-each step's list is kept, which is where detail_from finds proof's sentence. The answer is
-  # decide.data (verdict, reason, lead_minutes, episodes); the sentence is proof[0].sentence.
+  # decide.data (verdict, reason, firings, episodes); the sentence is proof[0].sentence.
   timeout: "25m"

@@ -1,5 +1,0 @@
-name: "A day with no new symptom alerts makes no proof and no rule"
-trigger: fixtures/weekly-run.json
-expect:
-  verdict: none
-  runs: []

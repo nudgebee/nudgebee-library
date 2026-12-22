@@ -1,0 +1,248 @@
+# Lists the failures one namespace's workloads report as metrics, with 14 days of numbers, so the
+# task agent can compare them with the alert rules that exist. No model in it: the same data gives
+# the same answer. Makes no change.
+#
+# - A failure counter is a metric whose name says failure (failed, dropped, rejected, timeout, ...)
+#   and ends in _total or _count. The cluster's own families (kube, container, node, ...) are left
+#   out: generic rules cover them. A failure kept only in a label (status="error") is not found.
+# - Days are the 24-hour windows ending at the last full hour; days[0] is the oldest.
+# - Shapes: standing  rose on 12 or more of the 14 days, highest day at most 3 times the median: an
+#                     alert on it would fire all the time;
+#           new       did not rise in the first 7 days;
+#           bursts    any other.
+#   A counter that rose under 3 in all is only counted (minor).
+# - Counters with the same daily values (within 3%) on one workload are one entry (same_as names the others).
+# - alerts: what was received on that workload in the 14 days; alerts_status not_matched means no
+#   alert names that workload at all, so an empty list says nothing.
+#
+# The answer is decide.data. Each entry's sentence is the gaps step's item with its key; a finding
+# copies it word for word with detail_from.
+summary: List the failures a namespace's workloads report as metrics, with 14 days of numbers.
+slug: missing_alarms__find_gaps
+name: "Find failures a namespace reports"
+description: "Reads the failure counters the workloads of one namespace reported over the last 14 days, how much each rose per day, and the alerts received on the same workloads. Makes no change."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: namespace, type: string, required: true, description: "One Kubernetes namespace" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: window
+      type: data.transform
+      params:
+        scriptType: javascript
+        input: '{"ns": {{ Inputs.namespace | to_json }}}'
+        expression: |
+          (function () {
+            var ns = String(data.ns || "").trim();
+            if (!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(ns)) throw new Error("namespace must be one Kubernetes namespace name");
+            var own = "(kube|container|kubelet|node|scrape|prober|namespace|cluster|k8s|system|apiserver)_.*|ALERTS.*|up|.*:.*";
+            var plumbing = "(go|process|promhttp|cpython|python|nodejs|jvm|otel|otelcol|target)_.*";
+            var words = "fail|error|drop|reject|dlq|dead_letter|expired|panic|timeout|exhaust|unroutable|abort|denied|exception";
+            var end = Math.floor(Date.now() / 3600000) * 3600;
+            function iso(t) { return new Date(t * 1000).toISOString().replace(".000Z", "Z"); }
+            var sel = '{namespace="' + ns + '",__name__=~".*(' + words + ').*_(total|count)",__name__!~"' + own + "|" + plumbing + '"}';
+            return { ns: ns, end_unix: end, end: iso(end), start: iso(end - 13 * 86400),
+              names: { names: "count by (__name__) (last_over_time(" + sel + "[1d]))" },
+              now: { own: 'count(count by (__name__) ({namespace="' + ns + '",__name__!~"' + own + "|" + plumbing + '"}))',
+                     running: 'count(kube_deployment_status_replicas_available{namespace="' + ns + '"} > 0)' } };
+          })()
+      timeout: "30s"
+    - id: names
+      type: observability.metrics
+      depends_on: [window]
+      failure_policy: { action: continue }
+      params:
+        queries: "{{ Tasks.window.output.data.names }}"
+        start_time: "{{ Tasks.window.output.data.start }}"
+        end_time: "{{ Tasks.window.output.data.end }}"
+        step_interval: 86400
+      timeout: "3m"
+    - id: now
+      type: observability.metrics
+      depends_on: [window]
+      failure_policy: { action: continue }
+      params:
+        queries: "{{ Tasks.window.output.data.now }}"
+        start_time: "{{ Tasks.window.output.data.start }}"
+        end_time: "{{ Tasks.window.output.data.end }}"
+        instant: true
+      timeout: "2m"
+    - id: pick
+      type: data.transform
+      depends_on: [names]
+      params:
+        scriptType: javascript
+        input: >-
+          {"ns": {{ Tasks.window.output.data.ns | to_json }},
+          "status": "{{ Tasks.names.status }}",
+          "metrics": {% if Tasks.names.status == 'COMPLETED' and Tasks.names.output %}{{ Tasks.names.output.metrics | to_json }}{% else %}null{% endif %}}
+        expression: |
+          (function () {
+            var seen = {};
+            (data.metrics || []).forEach(function (q) {
+              (q.payload || []).forEach(function (r) { var n = (r.metric || {}).__name__; if (n) seen[n] = 1; });
+            });
+            var all = Object.keys(seen).sort(), names = all.slice(0, 40), queries = {};
+            names.forEach(function (n, i) {
+              queries["m" + (i < 10 ? "0" : "") + i] = "sum by (k8s_deployment_name, deployment, app, service_name, service, job) (increase(" + n + '{namespace="' + data.ns + '"}[1d]))';
+            });
+            // A step with no query fails: this one keeps an empty namespace a normal answer.
+            queries.none = "vector(0)";
+            return { names: names, not_read: all.slice(40), queries: queries };
+          })()
+      timeout: "30s"
+    - id: values
+      type: observability.metrics
+      depends_on: [pick]
+      failure_policy: { action: continue }
+      params:
+        queries: "{{ Tasks.pick.output.data.queries }}"
+        start_time: "{{ Tasks.window.output.data.start }}"
+        end_time: "{{ Tasks.window.output.data.end }}"
+        step_interval: 86400
+      timeout: "6m"
+    - id: alerts
+      type: events.group
+      depends_on: [window]
+      failure_policy: { action: continue }
+      params:
+        group_by: "custom"
+        key:
+          - { field: subject_owner }
+          - { field: aggregation_key }
+        filters:
+          equals:
+            subject_namespace: ["{{ Tasks.window.output.data.ns }}"]
+            finding_type: ["issue"]
+        days: 14
+        end: "{{ Tasks.window.output.data.end }}"
+        bucket: "day"
+        limit: 200
+      timeout: "2m"
+    - id: decide
+      type: data.transform
+      depends_on: [values, now, alerts]
+      params:
+        scriptType: javascript
+        input: >-
+          {"window": {{ Tasks.window.output.data | to_json }},
+          "pick": {{ Tasks.pick.output.data | to_json }},
+          "names_status": "{{ Tasks.names.status }}",
+          "names_error": {{ Tasks.names.error | default("") | to_json }},
+          "values_status": "{{ Tasks['values'].status }}",
+          "values_error": {{ Tasks['values'].error | default("") | to_json }},
+          "values": {% if Tasks['values'].status == 'COMPLETED' and Tasks['values'].output %}{{ Tasks['values'].output.metrics | to_json }}{% else %}null{% endif %},
+          "now": {% if Tasks.now.status == 'COMPLETED' and Tasks.now.output %}{{ Tasks.now.output.metrics | to_json }}{% else %}null{% endif %},
+          "alerts": {% if Tasks.alerts.status == 'COMPLETED' and Tasks.alerts.output %}{{ Tasks.alerts.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
+        expression: |
+          (function () {
+            var w = data.window, ns = w.ns;
+            function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
+            function day(i) { return new Date((w.end_unix - (13 - i) * 86400) * 1000).toISOString().slice(5, 10); }
+            function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+            if (data.names_status !== "COMPLETED" || data.values_status !== "COMPLETED") {
+              return { status: "query_refused", namespace: ns, gaps: [], results: [],
+                       reason: "the metrics store refused the queries: " + String(data.names_error || data.values_error).slice(0, 200) };
+            }
+            function one(key) {
+              var v = null;
+              (data.now || []).forEach(function (q) {
+                if (q.query_key !== key) return;
+                v = 0;
+                (q.payload || []).forEach(function (r) { v = Number((r.values || [])[(r.values || []).length - 1]) || 0; });
+              });
+              return v;
+            }
+            // Per workload: the first label present names it.
+            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rows = {};
+            (data.values || []).forEach(function (q) {
+              if (q.query_key === "none") return;
+              var name = data.pick.names[Number(String(q.query_key).slice(1))];
+              (q.payload || []).forEach(function (r) {
+                var l = r.metric || {}, k = LABELS.filter(function (x) { return l[x]; })[0], wl = k ? l[k] : "";
+                var id = wl + "|" + name;
+                if (!rows[id]) { rows[id] = { workload: wl, label: k || "", metric: name, days: [] }; for (var i = 0; i < 14; i++) rows[id].days.push(0); }
+                (r.timestamps || []).forEach(function (t, i) {
+                  var d = 13 - Math.round((w.end_unix - ts(t)) / 86400), v = Number(r.values[i]);
+                  if (d >= 0 && d < 14 && v > 0) rows[id].days[d] += v;
+                });
+              });
+            });
+            var received = {}, known = {};
+            (data.alerts || []).forEach(function (g) {
+              var o = (g.key || [])[0];
+              if (!o) return;
+              known[o] = 1;
+              (received[o] = received[o] || []).push({ alert: g.key[1], events: g.events, days: g.buckets_active });
+            });
+            var list = [], minor = 0, same = {};
+            Object.keys(rows).sort().forEach(function (id) {
+              var r = rows[id];
+              r.days = r.days.map(function (v) { return Math.round(v); });
+              r.total = r.days.reduce(function (a, b) { return a + b; }, 0);
+              if (r.total < 1) return;
+              if (r.total < 3) { minor++; return; }
+              // The same failure counted twice: every day adds up to within 3% of the other's.
+              var twin = (same[r.workload] || []).filter(function (o) {
+                var diff = 0;
+                o.days.forEach(function (v, i) { diff += Math.abs(v - r.days[i]); });
+                return diff <= 0.03 * Math.max(o.total, r.total);
+              })[0];
+              if (twin) { twin.same_as.push(r.metric); return; }
+              (same[r.workload] = same[r.workload] || []).push(r); r.same_as = [];
+              var up = r.days.filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
+              var median = up.length % 2 ? up[(up.length - 1) / 2] : (up[up.length / 2 - 1] + up[up.length / 2]) / 2;
+              r.highest = Math.max.apply(null, r.days);
+              r.highest_day = day(r.days.indexOf(r.highest));
+              r.median = Math.round(median);
+              r.days_up = up.length;
+              r.shape = up.length >= 12 && r.highest <= 3 * median ? "standing"
+                : r.days.slice(0, 7).every(function (v) { return v === 0; }) ? "new" : "bursts";
+              r.alerts_status = data.alerts === null ? "not_read" : known[r.workload] ? "matched" : "not_matched";
+              r.alerts = (received[r.workload] || []).slice(0, 8);
+              r.key = r.workload + "|" + r.metric;
+              list.push(r);
+            });
+            var ORDER = ["new", "bursts", "standing"], QUOTA = { "new": 8, bursts: 8, standing: 4 }, gaps = [], cut = [];
+            ORDER.forEach(function (s) {
+              var of = list.filter(function (r) { return r.shape === s; }).sort(function (a, b) { return b.total - a.total || (a.key < b.key ? -1 : 1); });
+              gaps = gaps.concat(of.slice(0, QUOTA[s]));
+              of.slice(QUOTA[s]).forEach(function (r) { cut.push(r.key); });
+            });
+            gaps.forEach(function (r) {
+              var who = ns + "/" + (r.workload || "(no workload label)");
+              r.sentence = "`" + r.metric + "` on " + who + " rose by " + num(r.total) + " in the last 14 days, on " + r.days_up + " of 14 days; " +
+                (r.shape === "standing" ? "about " + num(r.median) + " every day" : "highest " + num(r.highest) + " on " + r.highest_day) + ". " +
+                (r.alerts_status === "not_read" ? "The alerts received on it could not be read."
+                  : r.alerts_status === "not_matched" ? "No alert received in that time names this workload."
+                  : "Alerts received on this workload in that time: " + r.alerts.map(function (a) { return a.alert + " (" + a.events + ")"; }).join(", ") + ".");
+            });
+            var own = one("own"), running = one("running");
+            var res = gaps.map(function (r) { return { key: r.key, sentence: r.sentence }; });
+            if (own === 0 && running > 0) res.push({ key: "no_app_metrics", sentence: "None of the " + running + " running deployments in " + ns + " reports a metric of its own: only the cluster's own metrics (kube, container, node) were found, so no alert on application failures can fire there." });
+            return { status: "ok", namespace: ns, own_metrics: own, running_deployments: running, no_app_metrics: own === 0 && running > 0,
+                     gaps: gaps, minor: minor, cut: cut, names_not_read: data.pick.not_read, results: res };
+          })()
+      timeout: "30s"
+    # detail_from reads a list item from a step's output: one item per gap, keyed by its key.
+    - id: gaps
+      type: core.foreach
+      depends_on: [decide]
+      params:
+        items: "{{ Tasks.decide.output.data.results }}"
+        item: "r"
+        tasks:
+          - id: keep
+            type: core.print
+            params:
+              message: "{{ LoopItem.r.key }}"
+        output:
+          key: "{{ LoopItem.r.key }}"
+          sentence: "{{ LoopItem.r.sentence }}"
+      timeout: "2m"
+  # No output on purpose: the run's result is then every step's output by step id, where
+  # detail_from finds the gaps step's sentences.
+  timeout: "20m"
