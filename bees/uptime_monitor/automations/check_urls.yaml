@@ -8,7 +8,7 @@ summary: Probe all configured HTTP/HTTPS URLs, TCP ports, and DNS records for he
 slug: uptime_monitor__check_urls
 name: "Check configured endpoints"
 description: "Parses the configured multiline/comma-separated endpoint list (supporting # comments, HTTP/HTTPS with per-URL options, tcp://host:port, and dns://domain) and runs concurrent health probes with up to 3 total attempts, HTTPS certificate expiry checks, DNS/TCP failure diagnostics, and deterministic rolling uptime updates."
-version: 1.2.0
+version: 1.2.1
 mode:
   prod: auto
   non_prod: auto
@@ -1282,9 +1282,9 @@ definition:
                 evidence: evidence
               };
             }
-            return out;
+            return JSON.stringify(out);
           })()
       timeout: "15s"
   output:
-    result: "{{ Tasks.aggregate.output.data | to_json }}"
+    result: "{{ Tasks.aggregate.output.data }}"
   timeout: "3m30s"
