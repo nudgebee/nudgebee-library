@@ -1,5 +1,6 @@
 # Scheduled health check sweep every 5 minutes across all configured URLs.
 # Named `health_check` so its sweep history and change digest stay tied to it across upgrades.
+# Runs `check_urls` as a code-only precheck first; the AI is invoked only when state changes.
 triggers:
   - name: health_check
     type: schedule
@@ -8,3 +9,5 @@ triggers:
       evidence: "Scheduled health check sweep for all configured URLs."
     dedupe: "health_check"
     window: 4m
+    precheck:
+      automation: check_urls
