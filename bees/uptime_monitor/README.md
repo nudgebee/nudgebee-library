@@ -55,4 +55,5 @@ Installs the **Uptime monitor** dashboard showing:
 ## Limits
 
 - Checks run on a 5-minute schedule (`*/5 * * * *`), up to 30 targets per install.
+- **Precheck (zero-token steady state)**: Scheduled sweeps run `check_urls` in plain code first. When no endpoint transitions (`UP <-> DOWN`, latency warning, or SSL expiry alert), the dashboard, rolling uptime, and metrics update directly with zero LLM tokens; the AI agent is only invoked when something changes (or on manual runs with a note).
 - Outbound HTTP/TCP/SSL probes obey `runbook-server`'s SSRF policy (`safehttp`): private/loopback IPs are blocked unless explicitly permitted via `runbook_server_task_allowed_cidrs`.

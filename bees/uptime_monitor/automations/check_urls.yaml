@@ -8,7 +8,7 @@ summary: Probe all configured HTTP/HTTPS URLs, TCP ports, and DNS records for he
 slug: uptime_monitor__check_urls
 name: "Check configured endpoints"
 description: "Parses the configured multiline/comma-separated endpoint list (supporting # comments, HTTP/HTTPS with per-URL options, tcp://host:port, and dns://domain) and runs concurrent health probes with up to 3 total attempts, HTTPS certificate expiry checks, DNS/TCP failure diagnostics, and deterministic rolling uptime updates."
-version: 1.1.1
+version: 1.2.0
 mode:
   prod: auto
   non_prod: auto
@@ -18,6 +18,8 @@ definition:
     - { id: urls, type: string, required: true, description: "Newline- or comma-separated endpoints (http://, https://, tcp://host:port, dns://domain), # comments, and optional |expected_status|keyword or |key=value flags" }
     - { id: timeout_seconds, type: number, required: false, default: 10, description: "Default probe timeout per attempt in seconds (1-30)" }
     - { id: retries, type: number, required: false, default: 2, description: "Probe attempts per sweep before confirming DOWN (1-3)" }
+    - { id: latency_warning_ms, type: number, required: false, default: 2000, description: "Default HTTP latency warning threshold in milliseconds (0 disables)" }
+    - { id: ssl_expiry_warning_days, type: number, required: false, default: 14, description: "Warn when an HTTPS certificate expires within this many days" }
     - { id: plan_json, type: string, required: false, default: "{}", description: "Previous plan JSON from <bee_memory> for deterministic rolling uptime and incident transition tracking" }
     - { id: is_scheduled, type: boolean, required: false, default: true, description: "When true, updates daily uptime counters and incident transitions in the returned plan" }
   triggers:
@@ -880,7 +882,9 @@ definition:
           {"checked_at": {{ Tasks.parse.output.data.checked_at | to_json }},
           "invalid": {{ Tasks.parse.output.data.invalid | to_json }},
           "plan_json": {{ Inputs.plan_json | default("{}") | to_json }},
-          "is_scheduled": {{ Inputs.is_scheduled | default(true) | to_json }},
+          "is_scheduled": {% if Inputs.is_scheduled is defined %}{{ Inputs.is_scheduled | to_json }}{% else %}true{% endif %},
+          "latency_warning_ms": {% if Inputs.latency_warning_ms is defined %}{{ Inputs.latency_warning_ms | to_json }}{% else %}2000{% endif %},
+          "ssl_expiry_warning_days": {% if Inputs.ssl_expiry_warning_days is defined %}{{ Inputs.ssl_expiry_warning_days | to_json }}{% else %}14{% endif %},
           "rows": {% if Tasks.probe_each.output is defined %}{{ Tasks.probe_each.output | to_json }}{% else %}[]{% endif %}}
         expression: |
           (function () {
@@ -890,8 +894,23 @@ definition:
               if (v && typeof v === "object") return [Number(v.up) || 0, Number(v.total) || 0];
               return [0, 0];
             }
+            function stageTitle(r) {
+              if (r.failure_stage === "dns") return "DNS lookup failed";
+              if (r.failure_stage === "dns_match") return "DNS record mismatch";
+              if (r.failure_stage === "tcp") return "TCP connection failed";
+              if (r.failure_stage === "tls") return "TLS handshake failed";
+              if (r.failure_stage === "keyword") return "keyword missing";
+              if (r.failure_stage === "http_status" && r.status_code > 0) return "HTTP " + r.status_code;
+              if (r.failure_stage === "timeout") return "request timeout";
+              return r.error ? String(r.error).slice(0, 60) : "probe failed";
+            }
 
             var isScheduled = data.is_scheduled !== false && data.is_scheduled !== "false";
+            var defaultLatWarn = (data.latency_warning_ms === null || data.latency_warning_ms === undefined || data.latency_warning_ms === "")
+              ? 2000 : Math.max(0, Number(data.latency_warning_ms) || 0);
+            var sslWarnDays = (data.ssl_expiry_warning_days === null || data.ssl_expiry_warning_days === undefined || data.ssl_expiry_warning_days === "")
+              ? 14 : Math.max(0, Number(data.ssl_expiry_warning_days) || 0);
+
             var plan = { endpoints: {}, open_incidents: {} };
             try {
               var parsedPlan = typeof data.plan_json === "string" ? JSON.parse(data.plan_json || "{}") : (data.plan_json || {});
@@ -907,9 +926,23 @@ definition:
             var compactTs = checkedAt.replace(/[-:]/g, "");
 
             var results = [], up = 0, down = 0, latSum = 0, latCount = 0;
+            var degradedCount = 0, sslCriticalCount = 0;
             var rows = Array.isArray(data.rows) ? data.rows : [];
+            var invalidList = Array.isArray(data.invalid) ? data.invalid : [];
             var nextEndpoints = {}, nextIncidents = {};
             var allUp30 = 0, allTotal30 = 0;
+
+            var checked = [], skipped = [], findings = [], metrics = [], evidence = [];
+            var needsAI = false, aiReasons = [];
+
+            for (var iv = 0; iv < invalidList.length; iv++) {
+              var inv = invalidList[iv];
+              if (!inv) continue;
+              var rawInv = String(inv.raw || "invalid");
+              var invReason = String(inv.reason || "invalid endpoint configuration");
+              skipped.push({ target: rawInv, check: "availability", reason: invReason });
+              evidence.push({ claim: "Skipped invalid target " + rawInv + ": " + invReason, source: "check_urls" });
+            }
 
             for (var i = 0; i < rows.length; i++) {
               var item = rows[i];
@@ -971,16 +1004,6 @@ definition:
               allTotal30 += tot30;
 
               var consec = r.ok ? 0 : (Number(prevEp.consecutive_failures) || 0) + 1;
-              if (isScheduled) {
-                nextEndpoints[r.target] = {
-                  url: r.url,
-                  state: r.ok ? "UP" : "DOWN",
-                  last_status_code: r.status_code,
-                  last_latency_ms: r.latency_ms,
-                  consecutive_failures: consec,
-                  history: hist
-                };
-              }
 
               var openInc = plan.open_incidents[r.target] || null;
               var transition = "up", inc = null;
@@ -993,6 +1016,8 @@ definition:
                   url: r.url
                 };
                 if (isScheduled) nextIncidents[r.target] = inc;
+                needsAI = true;
+                aiReasons.push(r.target + ": outage opened");
               } else if (!r.ok && openInc) {
                 transition = "ongoing";
                 inc = openInc;
@@ -1000,7 +1025,195 @@ definition:
               } else if (r.ok && openInc) {
                 transition = "resolved";
                 inc = openInc;
+                needsAI = true;
+                aiReasons.push(r.target + ": outage resolved");
               }
+
+              // Evaluate latency & SSL warnings deterministically.
+              var effLatencyMs = (r.latency_warning_ms !== null && r.latency_warning_ms !== undefined)
+                ? Math.max(0, Number(r.latency_warning_ms) || 0)
+                : defaultLatWarn;
+              var latencyChecked = r.ok && r.probe_type === "http" && effLatencyMs > 0;
+              var latencyWarn = latencyChecked && (Number(r.latency_ms) || 0) > effLatencyMs;
+
+              var isHttps = String(r.url || "").toLowerCase().indexOf("https://") === 0;
+              var sslChecked = isHttps && r.ssl_valid !== null && r.ssl_valid !== undefined;
+              var sslSev = "";
+              if (sslChecked) {
+                var sslDays = (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) ? Number(r.ssl_days_remaining) : null;
+                var sslInvalid = (r.ssl_valid === false || Boolean(r.ssl_error));
+                if (sslInvalid || (sslDays !== null && sslDays <= 3)) {
+                  sslSev = "critical";
+                  sslCriticalCount++;
+                } else if (sslDays !== null && sslWarnDays > 0 && sslDays <= sslWarnDays) {
+                  sslSev = "warning";
+                }
+              }
+
+              var prevLatencyWarn = Boolean(prevEp.latency_warn);
+              var prevSslSev = String(prevEp.ssl_sev || "");
+              var nextLatencyWarn = latencyChecked ? latencyWarn : prevLatencyWarn;
+              var nextSslSev = sslChecked ? sslSev : prevSslSev;
+
+              if (latencyChecked && latencyWarn !== prevLatencyWarn) {
+                needsAI = true;
+                aiReasons.push(r.target + (latencyWarn ? ": latency warning started" : ": latency recovered"));
+              }
+              if (sslChecked && sslSev !== prevSslSev) {
+                needsAI = true;
+                aiReasons.push(r.target + ": ssl_expiry changed (" + (prevSslSev || "ok") + " -> " + (sslSev || "ok") + ")");
+              }
+              if (r.ok && (latencyWarn || sslSev !== "")) {
+                degradedCount++;
+              }
+
+              if (isScheduled) {
+                var epState = {
+                  url: r.url,
+                  state: r.ok ? "UP" : "DOWN",
+                  last_status_code: r.status_code,
+                  last_latency_ms: r.latency_ms,
+                  consecutive_failures: consec,
+                  history: hist
+                };
+                if (nextLatencyWarn) epState.latency_warn = true;
+                if (nextSslSev) epState.ssl_sev = nextSslSev;
+                nextEndpoints[r.target] = epState;
+              }
+
+              // Checked & skipped entries.
+              checked.push({ target: r.target, check: "availability" });
+              checked.push({ target: r.target, check: "status" });
+              if (latencyChecked) {
+                checked.push({ target: r.target, check: "latency" });
+              }
+              if (isHttps) {
+                if (sslChecked) {
+                  checked.push({ target: r.target, check: "ssl_expiry" });
+                } else {
+                  skipped.push({ target: r.target, check: "ssl_expiry", reason: "TLS check could not complete while endpoint is unreachable" });
+                }
+              }
+
+              var incLink = (inc && inc.event_id) ? ("/investigate?id=" + inc.event_id) : "";
+
+              // Availability finding when DOWN.
+              if (!r.ok) {
+                var detailParts = [r.url + " (" + r.probe_type + ")"];
+                if (r.probe_type === "http") {
+                  detailParts.push("HTTP " + (r.status_code > 0 ? r.status_code : "err") + " in " + r.latency_ms + " ms");
+                } else if (r.probe_type === "tcp") {
+                  detailParts.push("port :" + r.port + " unreachable");
+                } else if (r.probe_type === "dns") {
+                  detailParts.push("DNS " + r.dns_record_type + " check failed");
+                }
+                detailParts.push("attempts: " + r.attempts);
+                if (r.dns_ok !== null && r.dns_ok !== undefined) detailParts.push("dns_ok: " + r.dns_ok);
+                if (r.tcp_reachable !== null && r.tcp_reachable !== undefined) detailParts.push("tcp_reachable: " + r.tcp_reachable);
+                if (r.error) detailParts.push("error: " + r.error);
+                var availFinding = {
+                  target: r.target,
+                  check: "availability",
+                  severity: "critical",
+                  title: "DOWN \u00b7 " + stageTitle(r),
+                  detail: detailParts.join(" | "),
+                  next: "ticket",
+                  fix: "Verify upstream service health, ingress/load balancer, and DNS/TCP reachability"
+                };
+                if (incLink) availFinding.link = incLink;
+                findings.push(availFinding);
+              }
+
+              // Latency warning finding when reachable HTTP endpoint exceeds threshold.
+              if (latencyWarn) {
+                findings.push({
+                  target: r.target,
+                  check: "latency",
+                  severity: "warning",
+                  title: "High response latency \u00b7 " + r.latency_ms + " ms (threshold " + effLatencyMs + " ms)",
+                  detail: r.url + " responded with HTTP " + r.status_code + " in " + r.latency_ms + " ms (warning threshold: " + effLatencyMs + " ms).",
+                  value: Number(r.latency_ms) || 0,
+                  unit: "milliseconds",
+                  fix: "Investigate slow upstream response or backend bottlenecks"
+                });
+              }
+
+              // SSL expiry / validity finding.
+              if (sslSev !== "") {
+                var sslTitle = (r.ssl_valid === false || Boolean(r.ssl_error))
+                  ? "TLS certificate invalid"
+                  : ("TLS certificate expires in " + r.ssl_days_remaining + " days");
+                var sslDetail = r.url + " TLS check: " + (r.ssl_error || ("expires " + r.ssl_not_after + " (" + r.ssl_days_remaining + "d remaining, issuer: " + (r.ssl_issuer || "unknown") + ")"));
+                var sslFinding = {
+                  target: r.target,
+                  check: "ssl_expiry",
+                  severity: sslSev,
+                  title: sslTitle,
+                  detail: sslDetail,
+                  next: "ticket",
+                  fix: "Renew and deploy a valid TLS certificate before expiry"
+                };
+                if (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) {
+                  sslFinding.value = Number(r.ssl_days_remaining);
+                  sslFinding.unit = "days";
+                }
+                findings.push(sslFinding);
+              }
+
+              // Live dashboard status finding (info).
+              var stateLabel = !r.ok ? "DOWN" : ((latencyWarn || sslSev !== "") ? "DEGRADED" : "UP");
+              var stTitle = "", stDetail = "";
+              if (r.probe_type === "http") {
+                stTitle = stateLabel + " \u00b7 HTTP " + (r.status_code > 0 ? r.status_code : "err") + " \u00b7 " + r.latency_ms + " ms \u00b7 30d " + uptime30d + "%";
+                stDetail = r.url + " \u2014 Today: " + todayPct + "% | 7d: " + uptime7d + "% | 30d: " + uptime30d + "% | Response: " + r.latency_ms + " ms" +
+                  (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined ? (" | SSL: " + r.ssl_days_remaining + "d left") : "");
+              } else if (r.probe_type === "tcp") {
+                stTitle = stateLabel + " \u00b7 TCP :" + r.port + " \u00b7 30d " + uptime30d + "%";
+                stDetail = r.url + " \u2014 Today: " + todayPct + "% | 7d: " + uptime7d + "% | 30d: " + uptime30d + "% | TCP: " + (r.ok ? "reachable" : "unreachable");
+              } else {
+                stTitle = stateLabel + " \u00b7 DNS " + r.dns_record_type + " \u00b7 30d " + uptime30d + "%";
+                stDetail = r.url + " \u2014 Today: " + todayPct + "% | 7d: " + uptime7d + "% | 30d: " + uptime30d + "% | DNS " + r.dns_record_type + ": " + (r.ok ? "resolved" : "failed");
+              }
+              var statusFinding = {
+                target: r.target,
+                check: "status",
+                severity: "info",
+                title: stTitle,
+                detail: stDetail,
+                value: uptime30d,
+                unit: "percent"
+              };
+              if (incLink) statusFinding.link = incLink;
+              findings.push(statusFinding);
+
+              // Per-endpoint metrics.
+              metrics.push({ target: r.target, metric: "check_up_pct", value: r.ok ? 100 : 0 });
+              metrics.push({ target: r.target, metric: "uptime_30d_pct", value: uptime30d });
+              if (r.probe_type === "http" && Number(r.status_code) > 0) {
+                metrics.push({ target: r.target, metric: "response_time_ms", value: Number(r.latency_ms) || 0 });
+              }
+              if (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) {
+                metrics.push({ target: r.target, metric: "ssl_days_remaining", value: Number(r.ssl_days_remaining) });
+              }
+              metrics.push({ target: r.target, metric: "checks_total", value: 1 });
+              metrics.push({ target: r.target, metric: "checks_up", value: r.ok ? 1 : 0 });
+              metrics.push({ target: r.target, metric: "checks_down", value: r.ok ? 0 : 1 });
+              metrics.push({ target: r.target, metric: "incidents_opened", value: transition === "opened" ? 1 : 0 });
+
+              // Concise evidence line.
+              var evClaim = r.target + " (" + r.url + ") " + stateLabel;
+              if (r.probe_type === "http") {
+                evClaim += " HTTP " + (r.status_code > 0 ? r.status_code : "err") + " in " + r.latency_ms + " ms";
+                if (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) {
+                  evClaim += "; SSL " + r.ssl_days_remaining + "d left";
+                }
+              } else if (r.probe_type === "tcp") {
+                evClaim += " TCP :" + r.port + " " + (r.ok ? "reachable" : "unreachable");
+              } else {
+                evClaim += " DNS " + r.dns_record_type + " " + (r.ok ? "resolved" : "failed");
+              }
+              if (!r.ok && r.error) evClaim += " (" + r.error + ")";
+              evidence.push({ claim: evClaim, source: "check_urls" });
 
               r.today_uptime_pct = todayPct;
               r.uptime_7d_pct = uptime7d;
@@ -1011,19 +1224,65 @@ definition:
               results.push(r);
             }
 
+            var avgLatencyMs = latCount > 0 ? Math.round(latSum / latCount) : 0;
             var allUptime30d = allTotal30 > 0 ? round2((allUp30 / allTotal30) * 100) : (results.length > 0 ? round2((up / results.length) * 100) : 100);
+            var outPlan = isScheduled ? { endpoints: nextEndpoints, open_incidents: nextIncidents } : plan;
 
-            return {
+            if (results.length > 0) {
+              metrics.push({ target: "all", metric: "uptime_30d_pct", value: allUptime30d });
+              metrics.push({ target: "all", metric: "endpoints_down", value: down });
+            } else if (evidence.length === 0) {
+              evidence.push({ claim: "No endpoints configured in urls setting", source: "check_urls" });
+            }
+
+            var verdict = "all_up";
+            if (results.length === 0) verdict = "none";
+            else if (down > 0 || sslCriticalCount > 0) verdict = "outage";
+            else if (degradedCount > 0) verdict = "degraded";
+
+            var summary = "";
+            if (results.length === 0) {
+              summary = invalidList.length > 0
+                ? ("No valid endpoints could be probed (" + invalidList.length + " invalid entries skipped).")
+                : "No URLs are configured to monitor.";
+            } else if (down > 0) {
+              summary = up + "/" + results.length + " endpoints up, " + down + " down (30d uptime " + allUptime30d + "%)";
+            } else if (sslCriticalCount > 0) {
+              summary = up + "/" + results.length + " endpoints up (" + sslCriticalCount + " critical SSL " + (sslCriticalCount === 1 ? "issue" : "issues") + ", 30d uptime " + allUptime30d + "%)";
+            } else if (degradedCount > 0) {
+              summary = up + "/" + results.length + " endpoints up (" + degradedCount + " degraded, avg " + avgLatencyMs + " ms, 30d uptime " + allUptime30d + "%)";
+            } else if (latCount > 0) {
+              summary = up + "/" + results.length + " endpoints up (avg " + avgLatencyMs + " ms, 30d uptime " + allUptime30d + "%)";
+            } else {
+              summary = up + "/" + results.length + " endpoints up (30d uptime " + allUptime30d + "%)";
+            }
+
+            var out = {
+              needs_ai: needsAI,
+              needs_ai_reasons: aiReasons,
               checked_at: checkedAt,
               total: results.length,
               up: up,
               down: down,
-              avg_latency_ms: latCount > 0 ? Math.round(latSum / latCount) : 0,
+              avg_latency_ms: avgLatencyMs,
               all_uptime_30d_pct: allUptime30d,
               results: results,
-              invalid: data.invalid || [],
-              plan: isScheduled ? { endpoints: nextEndpoints, open_incidents: nextIncidents } : plan
+              invalid: invalidList,
+              plan: outPlan
             };
+            if (!needsAI) {
+              out.answer = {
+                summary: summary,
+                verdict: verdict,
+                checked: checked,
+                skipped: skipped,
+                findings: findings,
+                metrics: metrics,
+                plan: outPlan,
+                evidence: evidence
+              };
+            }
+            return out;
           })()
       timeout: "15s"
   output:
