@@ -2,7 +2,7 @@
 name: uptime-checks
 description: Rules for evaluating URL probe results, using deterministic rolling today/7d/30d uptime and compact plan state from check_urls, emitting status/outage/latency/SSL findings and metrics, and opening or resolving outage events when trigger_investigation is enabled.
 ---
-Follow these rules after running `check_urls` on a sweep or manual run. When `<precheck_result automation="check_urls">` is already present in the run message, use its `results`, `invalid`, `plan`, and draft `answer` directly — do not re-run `check_urls`.
+Follow these rules after running `check_urls` on a sweep or manual run. When `<precheck_result automation="check_urls">` is already present in the run message, use its `results`, `invalid`, `plan`, and `needs_ai_reasons` directly — do not re-run `check_urls`, and preserve all fields of `plan` (including `latency_warn` and `ssl_sev` on `plan.endpoints`) in your returned `plan`.
 
 ## 1. Empty or invalid URLs
 - If `urls` is empty or whitespace-only, stop immediately without calling `check_urls` and answer with `verdict: "none"`, empty `checked`/`skipped`/`findings`/`metrics`, and explain in `summary` that no URLs are configured.

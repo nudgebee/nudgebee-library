@@ -20,7 +20,6 @@ definition:
     - { id: retries, type: number, required: false, default: 2, description: "Probe attempts per sweep before confirming DOWN (1-3)" }
     - { id: latency_warning_ms, type: number, required: false, default: 2000, description: "Default HTTP latency warning threshold in milliseconds (0 disables)" }
     - { id: ssl_expiry_warning_days, type: number, required: false, default: 14, description: "Warn when an HTTPS certificate expires within this many days" }
-    - { id: trigger_investigation, type: boolean, required: false, default: false, description: "Whether AI investigation events are enabled on UP/DOWN transitions" }
     - { id: plan_json, type: string, required: false, default: "{}", description: "Previous plan JSON from <bee_memory> for deterministic rolling uptime and incident transition tracking" }
     - { id: is_scheduled, type: boolean, required: false, default: true, description: "When true, updates daily uptime counters and incident transitions in the returned plan" }
   triggers:
@@ -886,7 +885,6 @@ definition:
           "is_scheduled": {% if Inputs.is_scheduled is defined %}{{ Inputs.is_scheduled | to_json }}{% else %}true{% endif %},
           "latency_warning_ms": {% if Inputs.latency_warning_ms is defined %}{{ Inputs.latency_warning_ms | to_json }}{% else %}2000{% endif %},
           "ssl_expiry_warning_days": {% if Inputs.ssl_expiry_warning_days is defined %}{{ Inputs.ssl_expiry_warning_days | to_json }}{% else %}14{% endif %},
-          "trigger_investigation": {% if Inputs.trigger_investigation is defined %}{{ Inputs.trigger_investigation | to_json }}{% else %}false{% endif %},
           "rows": {% if Tasks.probe_each.output is defined %}{{ Tasks.probe_each.output | to_json }}{% else %}[]{% endif %}}
         expression: |
           (function () {
@@ -1038,7 +1036,7 @@ definition:
               var latencyChecked = r.ok && r.probe_type === "http" && effLatencyMs > 0;
               var latencyWarn = latencyChecked && (Number(r.latency_ms) || 0) > effLatencyMs;
 
-              var isHttps = String(r.url || "").indexOf("https://") === 0;
+              var isHttps = String(r.url || "").toLowerCase().indexOf("https://") === 0;
               var sslChecked = isHttps && r.ssl_valid !== null && r.ssl_valid !== undefined;
               var sslSev = "";
               if (sslChecked) {
@@ -1249,6 +1247,8 @@ definition:
                 : "No URLs are configured to monitor.";
             } else if (down > 0) {
               summary = up + "/" + results.length + " endpoints up, " + down + " down (30d uptime " + allUptime30d + "%)";
+            } else if (sslCriticalCount > 0) {
+              summary = up + "/" + results.length + " endpoints up (" + sslCriticalCount + " critical SSL " + (sslCriticalCount === 1 ? "issue" : "issues") + ", 30d uptime " + allUptime30d + "%)";
             } else if (degradedCount > 0) {
               summary = up + "/" + results.length + " endpoints up (" + degradedCount + " degraded, avg " + avgLatencyMs + " ms, 30d uptime " + allUptime30d + "%)";
             } else if (latCount > 0) {
@@ -1257,18 +1257,9 @@ definition:
               summary = up + "/" + results.length + " endpoints up (30d uptime " + allUptime30d + "%)";
             }
 
-            var answer = {
-              summary: summary,
-              verdict: verdict,
-              checked: checked,
-              skipped: skipped,
-              findings: findings,
-              metrics: metrics,
-              plan: outPlan,
-              evidence: evidence
-            };
-
-            return {
+            var out = {
+              needs_ai: needsAI,
+              needs_ai_reasons: aiReasons,
               checked_at: checkedAt,
               total: results.length,
               up: up,
@@ -1277,11 +1268,21 @@ definition:
               all_uptime_30d_pct: allUptime30d,
               results: results,
               invalid: invalidList,
-              plan: outPlan,
-              needs_ai: needsAI,
-              needs_ai_reasons: aiReasons,
-              answer: answer
+              plan: outPlan
             };
+            if (!needsAI) {
+              out.answer = {
+                summary: summary,
+                verdict: verdict,
+                checked: checked,
+                skipped: skipped,
+                findings: findings,
+                metrics: metrics,
+                plan: outPlan,
+                evidence: evidence
+              };
+            }
+            return out;
           })()
       timeout: "15s"
   output:
