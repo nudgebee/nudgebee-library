@@ -122,6 +122,10 @@ towards the 10 open ones.
      the one you asked with is that flaw's: its number is `ticket`, its url `ticket_url`. None, or a failed read: still `asked`.
    - **Comment:** for each flaw you saw fixed in this run whose `ticket` is an id, run `comment_ticket` with `project_key`,
      `ticket_id` and `comment` (the fix is in the code, the file you read and the date). Closing the ticket is a person's.
+     `project_key` is the project in the flaw's `ticket_url`, which is not `tracker_project` when that setting was changed
+     after the ticket was opened: the same number there is somebody else's ticket. A GitHub project other than
+     `tracker_project` gets the same `gh repo view` check first. No project to be read from `ticket_url`: don't comment, and
+     say so in `summary`.
 10. **Stop in time.** A run that passes its time or token budget keeps no plan, and the next one pays for the same reviews
    again. After 25 minutes, or 35 turns, answer with what you have.
 

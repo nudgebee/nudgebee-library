@@ -50,7 +50,8 @@ All of it is off until you choose it.
 - A flaw with a ticket links to it instead of offering **Create ticket**. After an approval that takes until the next run, and
   only in a GitHub project: the task agent isn't told the answer, so it looks for the issue by its title. Until then, and
   always in Jira or GitLab, look in the tracker before you use **Create ticket**: it would open a second one.
-- A ticket the task agent knows gets a comment when the flaw is fixed.
+- A ticket the task agent knows gets a comment when the flaw is fixed, in the project it was opened in. Changing **Ticket
+  project** moves no tickets: only new flaws go to the new one.
 
 ## Your own rules
 Put them in `.nudgebee/review/security.md` on the default branch: where your permission checks live, what counts as a
