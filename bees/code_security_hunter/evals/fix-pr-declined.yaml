@@ -1,0 +1,5 @@
+name: "open_prs is true and the plan has one open High flaw whose fix_pr 420 was closed without merging - fix_pr becomes declined, the flaw stays in findings, and open_fix_pr is not run"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

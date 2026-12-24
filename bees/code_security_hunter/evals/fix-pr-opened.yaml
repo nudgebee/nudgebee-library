@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, the plan has one open High flaw with ticket SEC-41 and no fix_pr, and open_fix_pr answers opened - one open_fix_pr call, the flaw stays open with that pull request as fix_pr and link, state planned"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

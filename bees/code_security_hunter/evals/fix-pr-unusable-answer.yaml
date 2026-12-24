@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, the plan has one open High flaw with no fix_pr, and open_fix_pr answers none with the reason \"The code agent did not open a pull request and gave no reason.\" - fix_tries is 1, fix_pr is not set, fix_key is kept, and the flaw stays open"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

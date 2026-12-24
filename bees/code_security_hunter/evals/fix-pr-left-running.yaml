@@ -1,0 +1,5 @@
+name: "open_prs is true and the plan has a fixing entry whose execution is still running, with another High flaw that has no fix_pr - fixing is kept and open_fix_pr is not run again"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

@@ -1,0 +1,5 @@
+name: "open_prs is true, the plan has one open High flaw with no fix_pr, and acme/api is a public repository - open_fix_pr is not run and the summary says why"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

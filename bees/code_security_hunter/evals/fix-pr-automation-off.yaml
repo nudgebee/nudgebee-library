@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, the plan has two open High flaws with no fix_pr, and open_fix_pr answers that it is off - one call, neither flaw gets fix_pr or fix_tries, and the summary says it is off"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

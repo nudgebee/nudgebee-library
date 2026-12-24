@@ -14,14 +14,17 @@ still open:
    ticket project. Without one, **Create ticket** on the page opens it.
 5. Reads an open flaw's code again when its file changes, closes it once the fix is in, and says so on the ticket it opened.
 
-It changes no code: it opens no pull request and posts nothing on the ones it reads.
+6. If you turn on **Open fix pull requests**, has the code agent check each Critical or High flaw against the current code and
+   open the smallest fix as a pull request, for you to review.
+
+It never merges, and posts nothing on the pull requests it reads. Without step 6 it changes no code.
 
 ## Before installing
 - It is installed on **one environment**, not on an account. The GitHub integration, the tracker and the model it uses must
   be ones that environment has.
 - Link a GitHub integration that covers the repositories. It needs write access, because the code review step doesn't run
-  without it, though this task agent writes nothing. Set GitHub to off
-  in the task agent's access, so that no write can even be asked for.
+  without it, though a review writes nothing. Set GitHub to off
+  in the task agent's access, so that its own commands can't even ask for a write. Reviews and fix pull requests still work: they are automations with their own switch.
 - Choose who can see that environment: **its findings describe holes that are still open**, and so do its runs and their
   conversations. Use a private ticket project and a private Slack channel for the same reason. It opens no tickets in a
   public GitHub repository, nor when it can't check that. So when you limit its GitHub connection to some repositories, include
@@ -30,7 +33,8 @@ It changes no code: it opens no pull request and posts nothing on the ones it re
   pull requests. It sees a flaw fixed when the fix comes in a merged pull request that changes one of the flaw's files. A fix
   pushed straight to the branch, or made in another file or after the file was renamed, leaves the flaw open until a person dismisses it. It sees the
   100 most recently opened of the merged pull requests, which is enough for all but the busiest repositories.
-- `max_reviews` is the cost control. A review's tokens come on top of the run's own budget.
+- `max_reviews` is the cost control, and `max_prs_per_day` for fix pull requests. Their tokens come on top of the run's own
+  budget, and a fix can cost more than a review.
 
 ## Tickets and Slack
 All of it is off until you choose it.
@@ -52,6 +56,26 @@ All of it is off until you choose it.
   always in Jira or GitLab, look in the tracker before you use **Create ticket**: it would open a second one.
 - A ticket the task agent knows gets a comment when the flaw is fixed, in the project it was opened in. Changing **Ticket
   project** moves no tickets: only new flaws go to the new one.
+
+## Fix pull requests
+Off until you set **Open fix pull requests**. `open_fix_pr` on **Auto** opens them on its own; on **Ask**, a person approves
+each request first. A request nobody answers holds up the next one until it expires.
+
+**To make sure none is ever opened, set `open_fix_pr` to Off** in the task agent's access. The setting is an instruction the
+task agent follows; Off is enforced by the platform. When you update a task agent that is on Auto, `open_fix_pr` starts on
+Auto too, so set it to Off after the update if you don't want fix pull requests.
+
+- One flaw a run, the most severe first, and **Fix pull requests a day** at most in one repository, 2 by default. Critical and
+  High only. It is usually open by the next run, 3 hours later. When reviews leave no time for it, the next run starts with it.
+- **Review each one like any other change.** The code agent first checks that the flaw is real and still there, but it can be
+  wrong. It never merges, and the task agent closes the flaw only once it reads the fix in the merged code.
+- When the code agent finds the flaw already fixed, or not one, it opens nothing and the finding says why. The flaw stays on the
+  list until the task agent sees the fix in the code itself, or you dismiss it.
+- **It tries twice.** When the code agent fails, or nobody answers the request, it asks once more, then stops, and the finding
+  says why.
+- **Close a pull request to decline it.** The task agent won't open that fix again. The flaw stays listed, and can still show as
+  **In review**: dismiss it too if you accept it.
+- Only in private or internal repositories, as the pull request shows where a hole is that is still open. Never a change to CI configuration.
 
 ## Your own rules
 Put them in `.nudgebee/review/security.md` on the default branch: where your permission checks live, what counts as a
