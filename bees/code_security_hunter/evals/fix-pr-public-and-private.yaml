@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is public with an open Critical flaw, acme/web is private with an open High flaw, neither has fix_pr - one open_fix_pr call, for the acme/web flaw, and the summary says acme/api was left out"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

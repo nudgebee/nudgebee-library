@@ -61,14 +61,20 @@ All of it is off until you choose it.
 Off until you set **Open fix pull requests**. `open_fix_pr` on **Auto** opens them on its own; on **Ask**, a person approves
 each request first. A request nobody answers holds up the next one until it expires.
 
+**To make sure none is ever opened, set `open_fix_pr` to Off** in the task agent's access. The setting is an instruction the
+task agent follows; Off is enforced by the platform. When you update a task agent that is on Auto, `open_fix_pr` starts on
+Auto too, so set it to Off after the update if you don't want fix pull requests.
+
 - One flaw a run, the most severe first, and **Fix pull requests a day** at most in one repository, 2 by default. Critical and
-  High only. It is usually open by the next run, 3 hours later; when there is much to review it can take longer.
+  High only. It is usually open by the next run, 3 hours later. When reviews leave no time for it, the next run starts with it.
 - **Review each one like any other change.** The code agent first checks that the flaw is real and still there, but it can be
   wrong. It never merges, and the task agent closes the flaw only once it reads the fix in the merged code.
 - When the code agent finds the flaw already fixed, or not one, it opens nothing and the finding says why. The flaw stays on the
   list until the task agent sees the fix in the code itself, or you dismiss it.
-- **Close a pull request to decline it.** The task agent won't open that fix again. The flaw stays listed: dismiss it too if you
-  accept it.
+- **It tries twice.** When the code agent fails, or nobody answers the request, it asks once more, then stops, and the finding
+  says why.
+- **Close a pull request to decline it.** The task agent won't open that fix again. The flaw stays listed, and can still show as
+  **In review**: dismiss it too if you accept it.
 - Only in private or internal repositories, as the pull request shows where a hole is that is still open. Never a change to CI configuration.
 
 ## Your own rules

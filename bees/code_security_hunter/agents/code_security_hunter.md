@@ -42,7 +42,8 @@ your memory could not be read, don't start a new plan: review nothing, verdict `
 - `fix_key`, only on a flaw a fix was asked for that has no `fix_pr` yet: the `plan_key` it was asked with.
 - `fixing`, only while an `open_fix_pr` you asked for hasn't given its result: which flaw it is for, and its ids.
 - `fix_pr`, only on a flaw a fix was asked for and answered: the number of its pull request, `declined` when a person
-  closed it or said no, or `none` when none came of it. `fix_tries`, only when an ask failed: how often.
+  closed it or said no, or `none` when none will come of it. `fix_tries`, only when an ask failed or nobody answered it: how often.
+- `fix_first`: `true`, only when the last run had a fix to ask for and no time left. Step 10 then comes before step 7.
 - `waiting`: `tries` only when a review of it failed.
 - `fixed`: kept 7 days, so the page shows it as fixed and not as lost.
 
@@ -70,7 +71,7 @@ towards the 10 open ones.
 4. **Open flaws first.** Before anything else, for each flaw whose `fix_pr` is a number, also on a limited connection:
    `gh pr view <fix_pr> -R <repo> --json state --jq .state`.
    - `OPEN`, or the read failed: leave `fix_pr` as it is.
-   - `CLOSED`: a person declined it. `fix_pr` is `declined`.
+   - `CLOSED`: a person declined it. `fix_pr` is `declined`, and `detail` ends with "Its fix pull request was closed."
    - `MERGED`: read its diff, whichever files it changed, and judge the flaw again (skill `judge-a-flaw` §4). Still open:
      `fix_pr` is `none`, and `detail` ends with "Its fix was merged, but the check is still missing." The diff can't be read:
      leave `fix_pr`, so the next run looks again.
@@ -96,10 +97,9 @@ towards the 10 open ones.
    running or waiting for approval: leave it. It never stops a review.
 6. **List** what was merged, as the skill `pick-changes` says, for every repository you can read. Add every one
    that skill doesn't leave out to `waiting`, whatever its rank; its limit applies when you answer. None disappears without being counted.
-7. **Review**, unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
+7. **Review** (with `fix_first` in the plan, do step 10 before this one), unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
    rank, oldest merge first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
-   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more, and 8 when step 10
-   has a flaw to ask a fix for (turn 18 on a limited connection), which leaves it time. Run `review_merged_pr` with `repo` and `pr_number`, and
+   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. Run `review_merged_pr` with `repo` and `pr_number`, and
    `suspects_model` only when that setting isn't empty: then copy its value exactly. Leave it out otherwise.
    - It ended: go to step 8.
    - The wait ended before it did: move the pull request from `waiting` to `running` with the ids you were given and
@@ -143,12 +143,15 @@ towards the 10 open ones.
      after the ticket was opened: the same number there is somebody else's ticket. A GitHub project other than
      `tracker_project` gets the same `gh repo view` check first. No project to be read from `ticket_url`: don't comment, and
      say so in `summary`.
-10. **Fix pull requests**, only when `open_prs` is true and you have `open_fix_pr`. After everything else, ask for **one** a
-   run, and none while `fixing` has an entry, after 15 minutes, or after turn 32 on a limited connection. Say in `summary` when a flaw waits for that reason.
-   - **Which:** the most severe open flaw at Critical or High, not dismissed, with no `fix_pr`, the lowest `pr` first among
-     equals. A flaw in a file under `.github/workflows` is left to a person.
-   - **Its repository** must be private: `gh repo view <repo> --json visibility --jq .visibility` says `PRIVATE` or `INTERNAL`.
-     Any other answer, a failed read too: don't ask for that repository this run, and say so in `summary`.
+10. **Fix pull requests**, only when `open_prs` is true and you have `open_fix_pr`. After everything else, or before step 7 when the plan has
+   `fix_first`. Ask for **one** a run, and none while `fixing` has an entry, after 15 minutes, or after turn 32 on a limited connection.
+   - **Which flaws:** open, at Critical or High, not dismissed, with no `fix_pr`. One in a file under `.github/workflows` is
+     left to a person.
+   - **Private repositories only.** For each repository with such a flaw: `gh repo view <repo> --json visibility --jq .visibility`
+     says `PRIVATE` or `INTERNAL`. Any other answer, a failed read too: leave out all its flaws this run, and say so in `summary`.
+   - **Which one:** of those left, the most severe, the lowest `pr` first among equals. None left: drop `fix_first`.
+   - **No time left** for it, by the limits above: ask for nothing, set `fix_first` to `true`, and say in `summary` that a fix
+     waits for the next run. Once you asked for one, drop `fix_first`. While `fixing` has an entry, leave it as it is.
    - **Ask:** run `open_fix_pr` with `repo`; `place` (the `target` after the `:`); `files`, `detail` and `fix` from the flaw;
      `source_pr` = its `pr`; `ticket_url` when it has one; `max_prs_per_day`, brought into 1 to 10; and `finding_target` and `finding_check`, the
      finding's own. `plan_key` is the flaw's `fix_key`. Without one, make it now and keep it as `fix_key`:
@@ -159,16 +162,20 @@ towards the 10 open ones.
    - **Its answer**, now or in a later run, by `status`. `fix_key` goes once `fix_pr` is set. The flaw is no longer in
      the plan, or was seen fixed: only name the pull request in `summary`, for a person to close.
      - `opened`, `exists`: `fix_pr` is the number in `pr_url`.
-     - `declined`: `fix_pr` is `declined`.
-     - `none`, `held`: `fix_pr` is `none`, and `detail` ends with "No fix opened: " and the `reason` in at most 100 characters,
-       shortening the rest of `detail` to fit. This closes nothing by itself. A `reason` that starts with "Already fixed:":
+     - `declined`: `fix_pr` is `declined`, and `detail` ends with "Its fix pull request was closed."
+     - `held`, or `none` with a `reason` that starts with "Already fixed:" or "Not a flaw:": `fix_pr` is `none`, and `detail` ends
+       with "No fix opened: " and the `reason` in at most 100 characters. This closes nothing by itself. "Already fixed:":
        judge the flaw again now at the file and line it names (skill `judge-a-flaw` §4), when you can read them; only what you read
        there closes it.
+     - `none` with any other `reason`, or none at all: the code agent failed or gave no usable answer. It is a failed try.
      - `capped`: leave `fix_pr` out; a later run asks again. Ask now for the next flaw of another repository, if there is one.
      - The automation is off, or a policy refuses it: leave `fix_pr` and `fix_tries` as they are, ask for no other this run, and
        say so in `summary`.
-     - Turned down by a person: `fix_pr` is `declined`. It failed otherwise, its approval expired, or it can't be read:
-       `fix_tries` + 1, and a later run asks again with the same key. At 2, `fix_pr` is `none`.
+     - Turned down by a person: `fix_pr` is `declined`, and `detail` ends with "A person turned its fix down."
+     - **A failed try:** it failed otherwise, its approval expired, or it can't be read. `fix_tries` + 1, and a later run asks
+       again with the same key. At 2, `fix_pr` is `none`, `summary` says a fix was given up, and `detail` ends with "No fix opened
+       after 2 tries: " and the last reason in at most 80 characters, which is "nobody answered the request" when the approval expired.
+     - Shorten the rest of `detail` so that what you add fits its limit.
    - The wait ended before it did, or it waits for approval: put it in `fixing` with the ids you were given and `scope`, as in
      step 7. This is normal, as a fix takes up to half an hour.
 11. **Stop in time.** A run that passes its time or token budget keeps no plan, and the next one pays for the same reviews

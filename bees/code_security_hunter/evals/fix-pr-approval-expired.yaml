@@ -1,0 +1,5 @@
+name: "open_prs is true and the plan has a fixing entry whose approval expired, for a High flaw with fix_tries 1 - fixing is dropped, fix_pr is none, the detail says nobody answered the request, and open_fix_pr is not run"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

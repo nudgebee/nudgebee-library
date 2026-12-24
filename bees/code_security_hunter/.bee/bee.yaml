@@ -54,7 +54,7 @@ settings:
   open_prs:
     type: boolean
     title: Open fix pull requests
-    description: Have the code agent check each Critical or High flaw against the current code and open a fix as a pull request, one a run at most. A person reviews and merges it. Only in private or internal repositories. Each one costs model tokens on top of the run's own budget.
+    description: Have the code agent check each Critical or High flaw against the current code and open a fix as a pull request, one a run at most. A person reviews and merges it. Only in private or internal repositories. To rule them out for certain, set open_fix_pr to Off in its access. Each one costs model tokens on top of the run's own budget.
     default: false
   max_prs_per_day:
     type: number
