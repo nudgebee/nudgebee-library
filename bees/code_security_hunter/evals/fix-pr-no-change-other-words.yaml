@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, the plan has one open High flaw with no fix_pr, and open_fix_pr answers none with the reason \"No change needed: server/query.go:41 already accepts only known columns\" - it counts as already fixed: fix_pr is none, fix_tries is not set, and server/query.go is read again at that line"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

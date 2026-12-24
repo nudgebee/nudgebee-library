@@ -163,11 +163,13 @@ towards the 10 open ones.
      the plan, or was seen fixed: only name the pull request in `summary`, for a person to close.
      - `opened`, `exists`: `fix_pr` is the number in `pr_url`.
      - `declined`: `fix_pr` is `declined`, and `detail` ends with "Its fix pull request was closed."
-     - `held`, or `none` with a `reason` that starts with "Already fixed:" or "Not a flaw:": `fix_pr` is `none`, and `detail` ends
-       with "No fix opened: " and the `reason` in at most 100 characters. This closes nothing by itself. "Already fixed:":
+     - `held`, or `none` with a `reason` that says the code was checked and needs no change, as it is already fixed or not a flaw,
+       in whatever words (it is asked to start with "Already fixed:" or "Not a flaw:"): `fix_pr` is `none`, and `detail` ends
+       with "No fix opened: " and the `reason` in at most 100 characters. This closes nothing by itself. Already fixed:
        judge the flaw again now at the file and line it names (skill `judge-a-flaw` §4), when you can read them; only what you read
        there closes it.
-     - `none` with any other `reason`, or none at all: the code agent failed or gave no usable answer. It is a failed try.
+     - `none` with any other `reason`, or none at all: the code agent failed or gave no usable answer. It is a failed try. So is
+       a `reason` that only says no pull request was opened, or that you can't tell.
      - `capped`: leave `fix_pr` out; a later run asks again. Ask now for the next flaw of another repository, if there is one.
      - The automation is off, or a policy refuses it: leave `fix_pr` and `fix_tries` as they are, ask for no other this run, and
        say so in `summary`.
