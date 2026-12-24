@@ -1,8 +1,8 @@
 schema: bee/v1
 name: code_security_hunter               # canonical: snake_case, fixed forever
 display_name: Code Security Hunter
-version: 0.3.8
-description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. It checks each open flaw again and closes it once the code is fixed. It changes no code and never posts on the pull requests it reads.
+version: 0.4.0
+description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. It can also have the code agent open a fix pull request for you to review; that is off until you turn it on. It checks each open flaw again and closes it once the code is fixed. It never merges, and never posts on the pull requests it reads.
 author: { name: Nudgebee }
 
 install:
@@ -14,10 +14,11 @@ install:
 integrations:
   - id: repos
     types: [github]
-    # The review step refuses a role without Execute on the repository, though it only reads: hence write.
+    # The review step refuses a role without Execute on the repository, though it only reads: hence write. Fix pull
+    # requests need it too.
     access: write
     required: true
-    why: Reads the merged pull requests and the code; the code agent checks the repository out through it. This task agent writes nothing there, but the code review step only runs with write access.
+    why: Reads the merged pull requests and the code; the code agent checks the repository out through it. The code review step only runs with write access, though it writes nothing. With fix pull requests on, the code agent also pushes a branch and opens a pull request through it.
   - id: tracker
     types: [github, gitlab, jira]
     access: write
@@ -50,6 +51,16 @@ settings:
     title: Open tickets from
     description: "The lowest level that gets a ticket: Critical, High or Medium."
     default: "High"
+  open_prs:
+    type: boolean
+    title: Open fix pull requests
+    description: Have the code agent check each Critical or High flaw against the current code and open a fix as a pull request, one a run at most. A person reviews and merges it. Only in private or internal repositories. Each one costs model tokens on top of the run's own budget.
+    default: false
+  max_prs_per_day:
+    type: number
+    title: Fix pull requests a day
+    description: At most this many fix pull requests a day in one repository, from 1 to 10.
+    default: 2
   report_channel:
     type: channel
     title: Report channel
@@ -90,8 +101,8 @@ output:                                  # summary, evidence and runs are built 
         detail: { type: string }
         fix: { type: string }
         link: { type: string }
-        state: { enum: [open] }
-        next: { enum: [ticket, review] }  # review: it has a ticket, and link is that ticket
+        state: { enum: [open, planned] }  # planned: its fix pull request is open
+        next: { enum: [ticket, review] }  # review: link is its fix pull request or its ticket
       required: [target, check, severity, title, detail, fix, link, next]
   metrics:
     type: array
@@ -146,7 +157,7 @@ memory:
   plan_from: any
 
 budget:
-  # The task agent's own tokens. A review's tokens are not counted here, so max_reviews is what limits them.
+  # The task agent's own tokens. A review's and a fix's tokens are not counted here, so max_reviews and max_prs_per_day limit them.
   max_tokens_per_run: 400000
   max_runs_per_day: 12                   # every 3 hours, plus runs by hand
   timeout: 35m                           # no review starts after 15 minutes, or turn 25 when GitHub is limited; one can wait 10 for its result, which leaves 10 to judge and answer

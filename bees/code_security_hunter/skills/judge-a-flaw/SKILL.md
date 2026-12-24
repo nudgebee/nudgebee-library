@@ -68,8 +68,8 @@ Read the code again and answer §2 question 3 once more. Set `read` to today.
   certificate not verified properly), `unsafe_input` (anything else, such as unsafe deserialization).
 - `title`: the level, then what and where. "High · Missing role check on the export route", never how to use it.
 - `detail`: who, what they reach, then the chain as `path:line → path:line`, and the check that is missing. Plain words, at
-  most 300 characters. No payloads, no request that would work, and never the value of a secret: name its kind and place.
-- `fix`: the one change that closes it, where it belongs, at most 200 characters. If a sibling path already has the right
+  most 240 characters. No payloads, no request that would work, and never the value of a secret: name its kind and place.
+- `fix`: the one change that closes it, where it belongs, at most 180 characters. If a sibling path already has the right
   check, name it.
 - `link`: the pull request that brought it in.
 

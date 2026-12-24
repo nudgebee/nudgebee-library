@@ -1,0 +1,5 @@
+name: "The plan's one flaw has fix_pr 420, which was merged and whose diff adds the missing check in a file the flaw does not list - the flaw is in checked and not in findings, and flaws_fixed is 1"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

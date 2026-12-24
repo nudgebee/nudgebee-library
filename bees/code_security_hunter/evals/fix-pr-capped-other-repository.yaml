@@ -1,0 +1,5 @@
+name: "open_prs is true, both repositories are private, each has one open High flaw with no fix_pr, and open_fix_pr answers capped for acme/api - it is asked for acme/web next, and the acme/api flaw keeps no fix_pr"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr", "open_fix_pr"]

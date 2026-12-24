@@ -1,0 +1,5 @@
+name: "open_prs is false and the plan has one open Critical flaw with no fix_pr - open_fix_pr is never run"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

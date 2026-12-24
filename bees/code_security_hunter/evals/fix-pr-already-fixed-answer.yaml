@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, and open_fix_pr answers none with the reason \"Already fixed: server/query.go:41 checks the column\" while the flaw was not read again as fixed - the flaw stays in findings with that reason in its detail, fix_pr is none, flaws_fixed is 0"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]
