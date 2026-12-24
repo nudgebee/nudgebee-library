@@ -55,6 +55,8 @@ Read the code again and answer §2 question 3 once more. Set `read` to today.
   proof, as GitHub's index lags.
 - A secret removed from the code is still known to everyone who read it: still open, with `fix` = replace the secret. Fixed
   only when the code or the pull request says it was replaced.
+- One flaw for a mistake copied into two files, and one of them is fixed: still open. Take that file out of `files`, and let
+  `detail` and `fix` name only the one left. Fixed when none is left.
 - Still open: update `files`.
 - You can't tell: still open.
 
@@ -76,10 +78,19 @@ Files can't be read there, but merged pull requests can. Which ones touched a fl
 ```
 gh pr list -R <repo> --state merged --base <branch> --limit 100 --json number,mergedAt,files --jq '[.[] | select(.mergedAt >= "<from>") | select((.files | length) >= 100 or any(.files[].path; . == "<path>" or . == "<other path>"))] | sort_by(.mergedAt) | .[].number'
 ```
-It also gives those with 100 files or more, as GitHub lists no more than 100. Read each with `gh pr diff <number> -R <repo>`. A
-diff that comes back cut off before the flaw's files counts as failed.
+It also gives those with 100 files or more, as GitHub lists no more than 100. Read each with `gh pr diff <number> -R <repo>`.
 
-- **An open flaw**, every run: `<from>` is one hour before its `seen` (none: the start of its `read` day). The call and
+A diff over 64 KB comes back cut off, and nothing says so. When a flaw's file isn't in it, or is the last one in it, get the
+names, in the same order, with `gh pr diff <number> -R <repo> --name-only` (never with `-e`):
+- The flaw's file isn't among them: that pull request didn't touch it, and nothing failed.
+- It is in the diff, and no name comes after it: you have it all, unless the text stops in the middle of a change.
+- Otherwise ask again without the other files, with an `-e` for each pattern, enough to leave out most of them:
+  `gh pr diff <number> -R <repo> -e '*_test.go' -e '*.tsx' -e 'server/api/*'`. A pattern is a file name or a whole path from
+  the root, and its `*` doesn't cross a `/`. With `-e`, a file's `diff --git a/<path>` can stand at the end of the line before.
+  Still missing or cut off: once more with more patterns. Then, or when the command is refused, the diff failed.
+
+- **An open flaw**, every run: `<from>` is one hour before its `seen` (none: the start of its `read` day). Leave out its own
+  `pr`. The call and
   every diff came back: `seen` is this run's `now`. One failed: the flaw stays open and `seen` stays as it was, so that the
   next run looks again. None touched it: still open, `read` unchanged. Some: read their diffs in order, then §4; what the
   last of them leaves counts.
@@ -90,5 +101,6 @@ diff that comes back cut off before the flaw's files counts as failed.
   it was merged. For code outside the diffs, such as callers and middleware, take what the review says it read, as it had the
   whole repository. Nothing in the review or the diffs answers one of the four questions in §2: not a flaw. A diff failed:
   go by the review alone, and say in `detail` that the code wasn't read again. Never drop a flaw because a diff failed.
-  `seen` is `now` when all of it came back, else the time its pull request was merged.
+  `seen` is `now` when the call and the diff of every later pull request came back, also when its own didn't. Else it is the
+  time its pull request was merged, and its ticket waits.
 - Leave the shas in `files` as they are; a file you add gets `""`. In the note's `detail`, name the pull requests you read, not "on main".

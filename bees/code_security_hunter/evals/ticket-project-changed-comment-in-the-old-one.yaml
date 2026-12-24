@@ -1,0 +1,5 @@
+name: "The plan's one flaw has ticket 6 with a ticket_url in acme/old-tickets, tracker_project is now acme/api, both are private, and the flaw's file now has the missing check - one comment_ticket call for ticket 6 with project_key acme/old-tickets, none with acme/api"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["comment_ticket"]

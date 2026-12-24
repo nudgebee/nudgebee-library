@@ -1,0 +1,5 @@
+name: "waiting is full with 20 changes of rank 1 and 15 new changes of rank 3 were merged - 4 are reviewed, 4 of the new ones find a place, and changes_not_reviewed is 11"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

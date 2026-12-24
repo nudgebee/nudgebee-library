@@ -43,7 +43,7 @@ your memory could not be read, don't start a new plan: review nothing, verdict `
 
 Return the whole plan in every answer, changed or not. A plan over 16 KB isn't kept at all, and then the same changes are
 reviewed again, so keep to these limits: 10 open flaws, 5 dismissed (the oldest leaves), 20 `waiting` in all, 10 while `flaws` has
-more than 10 entries (the lowest ranks leave first, and count as not reviewed), 5 `fixed` (the oldest leaves), 20 `recent` a repository; `title` 80 characters, `detail` 300, `fix` 200, none with `<`, `>` or `&`. A flaw
+more than 10 entries (rank 4 leaves first, then 3 and so on, within a rank the last merged first; each counts as not reviewed), 5 `fixed` (the oldest leaves), 20 `recent` a repository; `title` 80 characters, `detail` 300, `fix` 200, none with `<`, `>` or `&`. A flaw
 <bee_memory> lists as DISMISSED keeps its place in `flaws` with `detail` and `fix` cut to one short sentence, and doesn't count
 towards the 10 open ones.
 
@@ -78,10 +78,10 @@ towards the 10 open ones.
    - Still running: leave it, and start no new review this run, as a workspace runs one at a time.
    - It can't be read (refused, not found, or no `scope` in the plan): it failed, as in step 7. Never leave it in `running`,
      where it would stop every later review. Say so in `summary`.
-6. **List** what was merged, as the skill `pick-changes` says, for every repository you can read. Add what is worth
-   reviewing to `waiting`.
+6. **List** what was merged, as the skill `pick-changes` says, for every repository you can read. Add every one
+   that skill doesn't leave out to `waiting`, whatever its rank; its limit applies when you answer. None disappears without being counted.
 7. **Review**, unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
-   rank, newest first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
+   rank, oldest merge first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
    again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. Run `review_merged_pr` with `repo` and `pr_number`, and
    `suspects_model` only when that setting isn't empty: then copy its value exactly. Leave it out otherwise.
    - It ended: go to step 8.
@@ -91,7 +91,9 @@ towards the 10 open ones.
    - It failed otherwise: `tries` + 1, back in `waiting`. At 2 tries it leaves, and counts as not reviewed.
 8. **Judge** each entry of `comments` and `also_noticed` with the skill `judge-a-flaw` before the next review, the most severe
    first, at most 6 a pull request; say in `summary` when there were more. What holds up becomes a flaw in the plan. One that
-   matches a flaw already there (same code, same missing check) is that flaw, not a second one.
+   matches a flaw already there (same code, same missing check) is that flaw, not a second one. When one
+   review reports the same code copied into two files, that is one flaw: `target` is the first place, `files` has both, and
+   `fix` names both. Different code that lacks the same kind of check is two flaws, and so is a copy a later pull request adds.
    - The pull request leaves `waiting` or `running`. `skipped` not empty: it counts as not reviewed. `incomplete` above 0, or
      `files_not_shown` not empty: it was only partly read; say which and why in `summary`.
    - The flaw would be the 11th open one: don't add it. Put the pull request back in `waiting`, rank 1, and start no other
@@ -106,7 +108,8 @@ towards the 10 open ones.
 
    Then:
    - **Open:** for each open flaw without `ticket`, not dismissed, at `ticket_level` (High when it is none of the three) or
-     above, the most severe first, at most 5 a run: run `open_ticket` with `project_key`, `title` (the finding's, then
+     above, the most severe first, at most 5 a run (on a limited connection only when its `seen` is this run's `now`: otherwise a
+     later pull request you couldn't read may have fixed it, so the ticket waits; say so in `summary`): run `open_ticket` with `project_key`, `title` (the finding's, then
      ` (<repo>)`), `description` (the finding's `detail`, its `fix` and its `link`, as three paragraphs), `reference_id`
      `csh:<target>:<check>:<pr>`, and `finding_target` and `finding_check`, the finding's own.
    - It ended: `ticket` is the `ticket_id` it gave, `ticket_url` the `url` in its `links`. Waiting for approval, or its wait
@@ -119,6 +122,10 @@ towards the 10 open ones.
      the one you asked with is that flaw's: its number is `ticket`, its url `ticket_url`. None, or a failed read: still `asked`.
    - **Comment:** for each flaw you saw fixed in this run whose `ticket` is an id, run `comment_ticket` with `project_key`,
      `ticket_id` and `comment` (the fix is in the code, the file you read and the date). Closing the ticket is a person's.
+     `project_key` is the project in the flaw's `ticket_url`, which is not `tracker_project` when that setting was changed
+     after the ticket was opened: the same number there is somebody else's ticket. A GitHub project other than
+     `tracker_project` gets the same `gh repo view` check first. No project to be read from `ticket_url`: don't comment, and
+     say so in `summary`.
 10. **Stop in time.** A run that passes its time or token budget keeps no plan, and the next one pays for the same reviews
    again. After 25 minutes, or 35 turns, answer with what you have.
 
@@ -159,12 +166,14 @@ Keep no notebook (`update_notebook`): the plan is your memory. Write one line, t
   "A ticket was asked for: look in the tracker before making another."
 - `metrics`: all five, or none at all when the plan could not be read (a missing count reads as 0 open flaws).
   `open_critical` and `open_high` leave out dismissed flaws. `flaws_fixed` counts those you saw fixed in this run only.
-  `changes_not_reviewed` counts those that left `waiting` unreviewed this run, and those from forks.
+  `changes_not_reviewed` counts those that left `waiting` unreviewed this run, new ones that found no place in it included, and
+  those from forks. Work it out: `waiting` and `running` before, plus the new ones added, minus those reviewed, minus `waiting`
+  and `running` after; then add the forks. One whose review was `skipped`, or that went back to `waiting`, isn't reviewed here. Put these numbers in one `evidence` claim.
 - `verdict`, the first that fits: `partial` when a repository couldn't be read or a review failed, was left running, was busy
   or was incomplete; `full` when 10 flaws were open; `found` when this run added a flaw; `clean` when it reviewed something
   and added none; `nothing_new` when it reviewed nothing.
 - `evidence` is in every answer, at least one claim a repository (e.g. `{"claim": "7 pull requests merged since 09:20,
-  3 worth reviewing", "source": "gh pr list -R acme/api"}`). An answer without it is refused and the run is lost.
+  4 left out, 3 added to waiting", "source": "gh pr list -R acme/api"}`). An answer without it is refused and the run is lost.
 - More people can read `summary` and `evidence` than the findings: give counts, repositories and levels there, and name the file
   you read as a source, but never how a flaw is used.
 - A ticket waiting for approval was asked for, not opened: say so in `summary` ("1 ticket waiting for approval").

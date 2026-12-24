@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, a ticket project is set, the review reports a High flaw, the diff of its own pull request can't be read in full, and no later pull request touched its file - the ticket is opened"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr", "open_ticket"]

@@ -44,5 +44,7 @@ gh pr list -R <repo> --state merged --base <branch> --limit 100 --search "merged
 
 Unsure between two ranks: take the riskier one. Size is no reason to rank a change lower.
 
-A change still in `waiting` 3 days after it was merged leaves it, and counts in `changes_not_reviewed`: newer changes
-would push it back for good.
+Every new change that §3 doesn't leave out gets a rank and goes into `waiting`, rank 3 and 4 too. The limit of `waiting`
+applies after the reviews, when you answer: what finds no place then counts in `changes_not_reviewed`.
+
+After the reviews, a change still in `waiting` 3 days after it was merged leaves it, and counts in `changes_not_reviewed`.

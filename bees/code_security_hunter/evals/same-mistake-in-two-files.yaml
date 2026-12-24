@@ -1,0 +1,5 @@
+name: "The review reports the same missing check copied into two files - one finding that names both places, not two"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr"]

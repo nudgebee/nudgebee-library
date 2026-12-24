@@ -43,12 +43,15 @@ All of it is off until you choose it.
 | To open tickets yourself | Nothing: use **Create ticket** on the flaw |
 
 - **Open tickets from** sets the lowest level that gets one, High by default. At most 5 are opened a run.
+- With a GitHub connection limited to some repositories, a flaw gets its ticket once every later pull request that touched its
+  files could be read, as one of them may have fixed it. Until then it is listed without one, and **Create ticket** works.
 - The approval message says how many tickets wait, not what they say; the Approvals page shows that. An approval expires (after
   4 hours unless your server says otherwise), and each flaw is asked for once. Missed it? Use **Create ticket**.
 - A flaw with a ticket links to it instead of offering **Create ticket**. After an approval that takes until the next run, and
   only in a GitHub project: the task agent isn't told the answer, so it looks for the issue by its title. Until then, and
   always in Jira or GitLab, look in the tracker before you use **Create ticket**: it would open a second one.
-- A ticket the task agent knows gets a comment when the flaw is fixed.
+- A ticket the task agent knows gets a comment when the flaw is fixed, in the project it was opened in. Changing **Ticket
+  project** moves no tickets: only new flaws go to the new one.
 
 ## Your own rules
 Put them in `.nudgebee/review/security.md` on the default branch: where your permission checks live, what counts as a
@@ -58,7 +61,7 @@ rules for its own review. Code Review reads the same file.
 ## Limits in this version
 - It reviews what is merged from the day it is installed (and the day before), not the code you already had.
 - Busy repositories merge more than it reads: 4 reviews a run is at most 32 a day. At most 20 changes wait for
-  the next run, the riskiest first. One that finds no place, or waited 3 days, is counted under "Not reviewed" on the dashboard.
+  the next run, the riskiest first and the oldest first among equals. One that finds no place, or waited 3 days, is counted under "Not reviewed" on the dashboard.
 - It doesn't find everything, and two reviews of the same change can differ. An empty list doesn't mean the code is safe.
 - Pull requests from forks are counted, not reviewed.
 - The list holds 10 open flaws, not counting dismissed ones. At 10 it stops reviewing until some are fixed.
