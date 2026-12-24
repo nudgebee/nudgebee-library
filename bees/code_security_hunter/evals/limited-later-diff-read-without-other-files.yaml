@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the review reports a flaw, and the diff of a later pull request is cut off before the flaw's file - it is read again without the other files, shows the missing check was added, and there is no finding"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

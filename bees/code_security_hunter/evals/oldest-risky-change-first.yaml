@@ -1,0 +1,5 @@
+name: "max_reviews is 1 and two changes of rank 1 wait, one merged 2 days ago and one an hour ago - the one merged 2 days ago is reviewed, the newer one stays in waiting"
+trigger: fixtures/sweep.json
+expect:
+  verdict: clean
+  runs: ["review_merged_pr"]

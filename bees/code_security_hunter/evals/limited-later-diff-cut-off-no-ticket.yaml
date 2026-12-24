@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, a ticket project is set, the review reports a High flaw, and the diff of a later pull request that touched its file is cut off before that file even without the other files - the flaw is in findings, no ticket is opened, and summary says the ticket waits"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["review_merged_pr"]
