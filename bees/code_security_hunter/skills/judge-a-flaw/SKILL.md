@@ -77,13 +77,14 @@ Read the code again and answer §2 question 3 once more. Set `read` to today.
 Files can't be read there, but merged pull requests can. Every diff you read stays in the conversation and is paid for again on
 each later turn, and a run over its token budget keeps no plan. So read only the flaws' files, never a whole diff.
 
-**Which pull requests** touched the files of any flaw of a repository, in one call for all of them, on one line:
+**Which pull requests** touched the files of any open flaw of a repository, in one call for all of them, on one line:
 ```
-gh pr list -R <repo> --state merged --base <branch> --limit 300 --json number,mergedAt,files --jq '{total: length, oldest: (map(.mergedAt) | min), prs: ([.[] | select(.mergedAt >= "<from>") | {n: .number, at: .mergedAt, long: ((.files | length) >= 100), f: [.files[].path | select(. == "<path>" or . == "<other path>")]} | select(.long or (.f | length) > 0)] | sort_by(.at))}'
+gh pr list -R <repo> --state merged --base <branch> --limit 300 --json number,mergedAt,files --jq '[.[] | select(.mergedAt >= "<from>") | {n: .number, at: .mergedAt, long: ((.files | length) >= 100), f: [.files[].path | select(. == "<path>" or . == "<other path>")]} | select(.long or (.f | length) > 0)] | sort_by(.at)'
 ```
+- It lists the most recently opened of the merged pull requests, not the most recently merged. `<from>` is more than 6 hours ago: use `--limit 600`.
 - `long`: GitHub lists no more than 100 files, so it may have touched others. Run `gh pr diff <number> -R <repo> --name-only` (never
-  with `-e`) for it first, and leave it out when none of the flaws' files is there.
-- `total` is 300 and `oldest` is after `<from>`: older ones are missing. Say so in `summary`, and add `"older"` to `unread` of the flaws whose `seen` is before `oldest`.
+  with `-e`) for it first. None of the flaws' files is there: leave it out. The names can't be read: it counts as touching the files of every open
+  flaw of that repository, and what step 2 says of too long to read or failed goes for it.
 
 **Read one** with `-e` patterns that leave out every other file, by the first letters of the file names you want. For `query.go`:
 ```
@@ -100,23 +101,31 @@ gh pr diff <number> -R <repo> -e '[^q]*' -e 'q[^u]*' -e '*_test.go' -e '*.md' -e
 - An error that says the diff is too large (HTTP 406, "exceeded the maximum number of files", or of lines), also with `--name-only`: too long to read, without a second try.
 - Any other error, or the command is refused: that diff failed.
 
-**An open flaw**, every run. Each has a list `to_read`: the merged pull requests that touched its files and that you haven't read yet.
+**The open flaws**, every run, without the dismissed ones. Each has a list `to_read`, first merged first: the merged pull requests that touched its files and
+that you haven't read yet.
 1. The call, with `<from>` = one hour before the oldest `seen` of the open flaws of that repository (none: the start of the `read` day). To each
-   flaw's `to_read` add those that touched its files and were merged after its own `seen` less one hour, but not its own `pr`, nor one
-   in its `to_read` or `unread`. Then its `seen` is this run's `now`. The call failed: `seen` and `to_read` stay as they are.
-2. Read at most **5** pull requests a run from these lists, the first merged first, each once for all the flaws that wait for it. Read: it leaves `to_read`.
-   Too long to read: it moves to `unread`, and changes nothing else. Failed: it stays, and the next run tries again. Some are left: `summary` says how many.
-3. What each one shows, in order: it adds the missing check, on the way the input takes: `fixed_in` is its number. It takes the check out again: drop
-   `fixed_in`. Only added or removed lines you read count. Code moved or deleted: follow §4 with what the diffs show. A title, or a pull
-   request that says it fixes it, is no proof. Can't tell: it shows nothing.
+   flaw's `to_read` add those that touched its files and were merged after its own `seen` less one hour (after `seen` itself when a merged fix set it this run), except:
+   - its own `pr`, and when that is in the answer, every one merged before it: it can't have fixed a flaw that wasn't there yet;
+   - its `fixed_in`, and when that is in the answer, every one merged before it;
+   - one in its `to_read` or `unread`.
+
+   Keep `to_read` in merge order: first those that aren't in this answer, as they were, then all that are, old and new, by `at`. Then its `seen` is this run's `now`. The call failed: `seen` and `to_read` stay as they are.
+2. Read at most **5** pull requests a run from these lists, the first merged first, each once for all the flaws that wait for it. **Never out of order:** for each
+   flaw, one is read only when all before it in its `to_read` are done. Read: it leaves `to_read`. Too long to read: it moves to `unread`. Failed: it stays, and
+   you read no later one for that flaw this run; the next run tries again. Some are left: `summary` says how many.
+3. What each one shows:
+   - It adds the missing check, on the way the input takes: `fixed_in` is its number, and `unread` is emptied, as those were merged before it.
+   - It takes the check out again: drop `fixed_in`, and `detail` ends with "Check taken out again in #<number>."
+   - Only added or removed lines you read count. Code moved or deleted: follow §4 with what the diffs show. A title, or a pull
+     request that says it fixes it, is no proof. Can't tell: it shows nothing.
 4. - `fixed_in` is there, and `to_read` and `unread` are empty: **fixed**, as in §4.
    - `fixed_in` is there and one of them isn't empty: still open. `detail` ends with "Check added in #<number>, later changes not all read."
-   - No `fixed_in`: still open. With `unread`, `detail` ends with "Not checked against #<number>.", or "Not checked against older changes." for `"older"`.
+   - No `fixed_in`: still open. With `unread`, `detail` ends with "Not checked against #<number>."
    - Nothing was read for it: `read` unchanged.
 
 **A flaw a review just reported**: read its files in the diff of its own pull request. That one never goes into `to_read` or `unread`: failed or too long,
-go by the review alone, and say in `detail` that the code wasn't read again. Then the later ones as for an open flaw, with `<from>` = when it was merged: up to
-3 now, on top of the 5, and the rest stay in `to_read`. For code outside the diffs, such as callers and middleware, take what the review says it read, as it had the
+go by the review alone, and say in `detail` that the code wasn't read again. Then the later ones as for an open flaw, with `<from>` = when it was merged: at most
+3 a run for all new flaws together, on top of the 5, and the rest stay in `to_read`. For code outside the diffs, such as callers and middleware, take what the review says it read, as it had the
 whole repository. Nothing in the review or the diffs answers one of the four questions in §2: not a flaw. A later one already added the check, and none is left: not a flaw
 either. Never drop a flaw because a diff failed. The call failed: `seen` is the time its pull request was merged.
 

@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the plan's one flaw has fix_pr 420, which was merged and adds the missing check, and pull request 424, merged after it, takes the check out again - 424 is read, the flaw stays in findings, and flaws_fixed is 0"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

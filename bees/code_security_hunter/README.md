@@ -32,7 +32,8 @@ It never merges, and posts nothing on the pull requests it reads. Without step 6
 - **Limiting its GitHub connection to some repositories** works, with less to go on: it can't read files there, only merged
   pull requests. It sees a flaw fixed when the fix comes in a merged pull request that changes one of the flaw's files. A fix
   pushed straight to the branch, or made in another file or after the file was renamed, leaves the flaw open until a person dismisses it. It sees the
-  100 most recently opened of the merged pull requests, which is enough for all but the busiest repositories.
+  300 most recently opened of the merged pull requests (600 when it has more than 6 hours to catch up on), so on a busy repository it can miss one that
+  was open for days before it was merged.
 - `max_reviews` is the cost control, and `max_prs_per_day` for fix pull requests. Their tokens come on top of the run's own
   budget, and a fix can cost more than a review.
 

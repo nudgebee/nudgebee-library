@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the open flaw has to_read 418, which takes a check out, and the listing has 418 and 415, read in the last run and merged ten minutes before 418, which adds that check - 415 is read before 418, and the flaw stays open"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

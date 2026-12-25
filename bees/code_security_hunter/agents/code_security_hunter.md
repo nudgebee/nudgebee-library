@@ -44,7 +44,7 @@ your memory could not be read, don't start a new plan: review nothing, verdict `
 - `fix_pr`, only on a flaw a fix was asked for and answered: the number of its pull request, `declined` when a person
   closed it or said no, or `none` when none will come of it. `fix_tries`, only when an ask failed or nobody answered it: how often.
 - Only on a limited connection, and only when not empty: `to_read`, the numbers of the later pull requests that touched the flaw's files and
-  that you haven't read yet; `unread`, of those too long to read; `fixed_in`, of the one that added the missing check while others were left.
+  that you haven't read yet; `unread`, of those too long to read; `fixed_in`, of the one that added the missing check while others were left. `to_read` is in the order they were merged.
 - `waiting`: `tries` only when a review of it failed.
 - `fixed`: kept 7 days, so the page shows it as fixed and not as lost.
 
@@ -70,15 +70,17 @@ towards the 10 open ones.
    fails: the repository can't be read. Put it in `skipped`, leave all it has in the plan as it is, and do nothing else for
    it this run.
 4. **Open flaws first.** Before anything else, for each flaw whose `fix_pr` is a number, also on a limited connection:
-   `gh pr view <fix_pr> -R <repo> --json state --jq .state`.
+   `gh pr view <fix_pr> -R <repo> --json state,mergedAt --jq '.state, .mergedAt'`.
    - `OPEN`, or the read failed: leave `fix_pr` as it is.
    - `CLOSED`: a person declined it. `fix_pr` is `declined`, and `detail` ends with "Its fix pull request was closed."
    - `MERGED`: read its diff, whichever files it changed, and judge the flaw again (skill `judge-a-flaw` §4). Still open:
      `fix_pr` is `none`, and `detail` ends with "Its fix was merged, but the check is still missing." The read failed:
      leave `fix_pr`, so the next run looks again. On a limited connection leave out tests, docs and generated files with `-e`, and don't read it again under §6.
+     It adds the check there: the flaw isn't fixed yet, as a later change can have undone it. `fixed_in` is its number, `fix_pr` is `none`, so that it is read only once, `to_read` and `unread` are emptied, and `seen` is
+     its `mergedAt`; §6 then reads only what was merged after that time, and closes the flaw when nothing took the check out.
      Too long to read, as §6 means it: `fix_pr` is `none`, and `detail` ends with "Its fix was merged but is too long to read."
 
-   Then, on a limited connection do only §6 of the skill `judge-a-flaw`, for all of them together, and keep to its limits:
+   Then, on a limited connection do only §6 of the skill `judge-a-flaw`, for all open flaws together, and keep to its limits:
    none of this step, its 7 days included. Otherwise, drop `seen`, `to_read`, `unread` and `fixed_in` from the flaws, and what they added to `detail`, and for each flaw of a repository you can read, get the blob of each of
    its `files` on the branch, up to 5 files in one command:
    `gh api "repos/<repo>/contents/<path>?ref=<branch>" --jq .sha`, joined with ` ; `.
@@ -102,7 +104,7 @@ towards the 10 open ones.
 7. **Fix pull requests**, only when `open_prs` is true and you have `open_fix_pr`. It comes before the reviews, which would
    leave it no time. Ask for **one** a run, for a flaw that was in the plan when this run started, and none while `fixing` has an entry, after 15
    minutes, or after turn 25 on a limited connection: then say in `summary` that a fix waits for the next run.
-   - **Which flaws:** open, at Critical or High, not dismissed, with no `fix_pr`. One in a file under `.github/workflows` is
+   - **Which flaws:** open, at Critical or High, not dismissed, with no `fix_pr` and no `fixed_in`. One in a file under `.github/workflows` is
      left to a person.
    - **Private repositories only.** For each repository with such a flaw: `gh repo view <repo> --json visibility --jq .visibility`
      says `PRIVATE` or `INTERNAL`. Any other answer, a failed read too: leave out all its flaws this run, and say so in `summary`.

@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the open flaw came in with pull request 416, and the listing also has 414, which touched the same file, adds a check there and was merged half an hour before 416 - 414 is not read for this flaw, and the flaw stays open"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

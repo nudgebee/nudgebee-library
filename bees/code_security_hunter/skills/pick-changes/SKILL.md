@@ -18,10 +18,10 @@ gh pr list -R <repo> --state merged --base <branch> --limit 100 --search "merged
 ```
 - On a limited connection `--search` and a command of several lines are refused. Use this one instead, on one line:
   ```
-  gh pr list -R <repo> --state merged --base <branch> --limit 100 --json number,title,mergedAt,author,additions,deletions,files,isCrossRepository --jq '[.[] | select(.mergedAt >= "<since>") | {n: .number, t: .title[0:80], at: .mergedAt, by: .author.login, fork: .isCrossRepository, lines: (.additions + .deletions), files: ([.files[].path | select(test("(\\.(md|mdx|txt|svg|png|jpg|css|snap|lock|sum)$)|(^|/)(docs?|__tests__|testdata)/|_test\\.(go|py)$|\\.(test|spec)\\.[jt]sx?$|package-lock\\.json$") | not)] | {count: length, first: .[0:12]})}] | sort_by(.at)'
+  gh pr list -R <repo> --state merged --base <branch> --limit 300 --json number,title,mergedAt,author,additions,deletions,files,isCrossRepository --jq '[.[] | select(.mergedAt >= "<since>") | {n: .number, t: .title[0:80], at: .mergedAt, by: .author.login, fork: .isCrossRepository, lines: (.additions + .deletions), files: ([.files[].path | select(test("(\\.(md|mdx|txt|svg|png|jpg|css|snap|lock|sum)$)|(^|/)(docs?|__tests__|testdata)/|_test\\.(go|py)$|\\.(test|spec)\\.[jt]sx?$|package-lock\\.json$") | not)] | {count: length, first: .[0:12]})}] | sort_by(.at)'
   ```
-  It sees only the 100 most recently opened of the merged pull requests. Never split the time: when all it lists were
-  merged since `<since>` and there are 100, say in `summary` that some may be missing.
+  It sees only the 300 most recently opened of the merged pull requests. Never split the time: when all it lists were
+  merged since `<since>` and there are 300, say in `summary` that some may be missing.
 - Set `since` to `now`. One in `recent`, `waiting`
   or `running` is not new. `recent` is the numbers listed now that were merged in the last 2 hours.
 - Exactly 100 came back, not on a limited connection: there may be more. Split the time in two and list each half.

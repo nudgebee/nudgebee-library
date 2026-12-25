@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, open_prs is true, acme/api is private, and the plan has one open High flaw with no fix_pr, fixed_in 420, and more pull requests in to_read than one run reads - open_fix_pr is not run"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []
