@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and the diff of pull request 420, which touched the open flaw's file, fails with HTTP 406 because it has over 300 files - it is not tried again, 420 is in the flaw's unread, and the flaw stays open"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

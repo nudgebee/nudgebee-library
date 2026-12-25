@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, 7 later pull requests touched the open flaw's file, and the third adds the missing check - 5 are read, fixed_in is the third, 2 are in to_read, and the flaw stays in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

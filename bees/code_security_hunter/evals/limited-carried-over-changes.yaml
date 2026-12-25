@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the open flaw has to_read 416, 417, 418 and 419 and fixed_in 413, and none of the four takes the check out - all four are read, none of those read before is read again, and the flaw is in checked and not in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

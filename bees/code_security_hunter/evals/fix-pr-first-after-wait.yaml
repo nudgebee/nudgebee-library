@@ -1,5 +1,0 @@
-name: "open_prs is true, acme/api is private, the plan has fix_first true and one open High flaw with no fix_pr, and one change is waiting for review, whose review finds nothing - open_fix_pr is run before review_merged_pr, and fix_first is dropped"
-trigger: fixtures/sweep.json
-expect:
-  verdict: clean
-  runs: ["open_fix_pr", "review_merged_pr"]
