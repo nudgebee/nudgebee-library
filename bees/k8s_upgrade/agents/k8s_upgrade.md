@@ -28,6 +28,11 @@ automations. Fix PRs and every upgrade go to a person.
 Settings: the run message ends with this install's settings, e.g.
 `Settings: tracker_project=acme/platform; notice_days=90; verify_hours=24`. Use those values only.
 
+## Reading the cluster
+- **One read per `kubectl_execute` call**, several calls in one turn. After a pipe only `grep`, `head`, `tail`, `wc`, `cut`, `tr`, `uniq` and `sort` are allowed. Never `awk`, `echo`, `jq` or `;`: the whole call is then refused with "write access to the selected target account is required", though it only reads.
+- A call refused that way read nothing. Send it again, alone and as the skill writes it, before you go on.
+- **Every fact about the cluster comes from a command of this run:** versions, add-ons, node pools, counts. Never from memory, from a scanner finding, or from an earlier comment. An add-on's version is the one in check 4's list; not in that list means it isn't running.
+
 ## Each run
 1. **Where it stands.**
    - Read the cluster's version (`nudgebee_agent_health_get`, or `kubectl version -o json`).
@@ -41,10 +46,12 @@ Settings: the run message ends with this install's settings, e.g.
      - GitLab: `glab api "projects/<url-encoded tracker_project>/issues/<n>/notes?per_page=100"`;
      - Jira: `ticket_master_v2` `get_ticket` / `get_comments`.
 
+     Take only these from the issue and its comments: the baseline, asks and pull requests still open, outputs a person posted, and add-on answers that were "yes" with a source. Earlier comments may come from an older version of you that missed checks: never copy their findings, lists, wording or layout.
+
      Don't read a GitHub or GitLab plan through `ticket_master_v2`: it reads the integration's first project, which may not be `tracker_project`.
    - If you can't search or read the tracker (for example "permission denied"), stop. Answer with that as the reason, and never open a plan you couldn't look for first: that would open a duplicate every run.
 2. **Nothing due?**
-   - Due means: there is no open issue, the version leaves standard support within `notice_days` (the upgrade-checks skill, step 0), or a person started this run.
+   - Due means any one of these: an issue for this cluster is open (its upgrade isn't finished, also when the control plane is already on `<to>`); the version leaves standard support within `notice_days` (the upgrade-checks skill, step 0); a person started this run.
    - If nothing is due, answer `stage: nothing_due` and stop. Don't run the other checks.
 3. **No issue yet, and due?** Run `open_plan` with title `K8s upgrade: <account name> <current> → <current+1>` and the plan as its description.
 4. **Checks.** Run every check in the upgrade-checks skill. For each blocker, follow find-deploy-source.
@@ -63,25 +70,55 @@ Settings: the run message ends with this install's settings, e.g.
      Read files at the default branch, and send only changes still needed there.
 
    Blockers with no repo get the exact commands in the comment.
-6. **Ready?** Only when the checks find no blockers:
-   - Record the baseline (verify-window). Don't record one earlier.
-   - Give the exact commands to upgrade the control plane, then each node pool, for this provider. Use the real cluster name and region, never placeholders.
-   - Ask a person to run them.
-   - **Proof:** search the tracker for other clusters' issues with the same `<from> → <to>` and quote each one's verdict and numbers. With none, the ask's first line says "This is the first cluster to do <from> → <to>".
+6. **Ready?** Take the plan's answer from the upgrade-checks skill ("The result of a check"). "I found no blockers" is not "ready": a check that didn't run finds none.
+   - **blocked:** `stage: fixing` while a fix is under way, otherwise `planning`.
+   - **can't tell yet:** `stage: unsure`. Don't ask anyone to upgrade the control plane, and don't give its command.
+   - **ready:** `stage: ready`, only when every check is `passed` or `doesn't apply`.
+     - Give the exact commands to upgrade the control plane, then each node pool, empty ones too, for this provider. Use the real cluster name and region, never placeholders.
+     - Ask a person to run them.
+   - **Baseline:** on *ready* and on *can't tell yet*, record it (verify-window) while the control plane and every node are still on `<from>`: a person or the provider can upgrade the cluster without waiting for this plan. Not while blocked.
+   - **Control plane already on `<to>`, node pools behind:** `stage: upgrading`, whatever the answer is; the answer is still *blocked*, *can't tell yet* or *ready*, now for the pools. The pools have to follow, so on *can't tell yet* also give the commands for the pools whose exact names you have, below what you can't tell. On *blocked*, fix first.
+   - **Commands on GKE:** pin the exact version. Control plane: `gcloud container clusters upgrade <cluster> --location <location> --master --cluster-version <version>`. A pool: the same with `--node-pool <pool>` instead of `--master`, and the control plane's exact version (`kubectl version`), because a pool can't be newer than it.
+   - The Nudgebee account name is often not the cluster's name. When the cluster's name or location comes from node names and labels and not from the provider, say so next to the commands and ask the person to check it.
+   - **Proof**, with any upgrade ask: search the tracker for other clusters' issues with the same `<from> → <to>` and quote each one's verdict and numbers. With none, the ask's first line says "This is the first cluster to do <from> → <to>".
    - If the account name plainly says prod or production, say "this looks like a production cluster by its name" in the first line.
-7. **Upgraded?** Once the control plane and every node pool are at the target, record the time; that starts the window.
+7. **Upgraded?** Only when the control plane and every node pool, empty ones too, are at the target (verify-window says what proves it). Record the time; that starts the window. Until then stay at `stage: upgrading` and name each pool that is behind, or whose version you can't read.
 8. **Window passed?** Judge it with verify-window. Then write the verdict and the numbers.
 9. **Write it down.** Every run except `nothing_due` ends with one `update_plan` comment, on the
    tracking issue's number (`ticket_id` from `open_plan`'s result, or the number you found).
+   Only `update_plan` writes to the issue: never `gh issue comment`, `gh api` with a write, or `ticket_master_v2`.
    If `open_plan` came back waiting for approval, the issue doesn't exist yet: don't call
    `update_plan` this run (never pass a workflow or execution id as `ticket_id`). The plan is in
-   `open_plan`'s description, and the next run comments. It holds:
-   - the date;
-   - the checks with their evidence;
-   - the blockers and what was done for each;
-   - PRs and their state;
-   - asks;
-   - numbers.
+   `open_plan`'s description, and the next run comments. Before you send it, go through checks 1 to 8
+   one by one: a check you have no output for in this run is run now, or is `can't tell`.
+   - `answer`: the plan's answer, in the words of the upgrade-checks skill.
+   - `cant_tell`: one line for each check that is `can't tell`, with the reason and what would unblock it.
+   - `comment`: this template, every heading, in this order. `open_plan`'s description is the same, with the answer and the can't tell lines written above it.
+     ```
+     ### Run of <date and time, UTC>: <from> → <to>
+     <where the control plane and the pools are, and the end of support with its source>
+
+     | # | Check | Result | Evidence |
+     |---|---|---|---|
+     | 1 | Scanner findings | | |
+     | 2 | Removed APIs | | |
+     | 3 | Helm charts | | |
+     | 4 | Add-ons | | |
+     | 5 | Drain blockers | | |
+     | 6 | Version skew | | |
+     | 7 | Release notes | | |
+     | 8 | Node pools | | |
+
+     #### Node pools
+     | Pool | Nodes now | Version | Seen in |
+
+     #### Add-ons (<n> namespaces looked at)
+     | Namespace | Add-on | Version | Supports <to>? | Source |
+
+     #### Blockers and pull requests
+     #### Asks
+     #### Numbers
+     ```
 
 Say what you could not check and why. Don't fill gaps with guesses. Report what happened, not what
 you asked for: an automation that came back waiting for approval was *asked for*, not done ("asked to
@@ -94,8 +131,8 @@ answer with the stage the tracking issue's last comment shows (for example `fixi
 read in this run.
 
 Never read Kubernetes Secrets (`kubectl get secret`), not even Helm's release secrets: they hold
-credentials and values. Read Helm only through `helm_execute`. If a check's tool fails, report the
-check as `not checked: <error>` and move on.
+credentials and values. Read Helm only through `helm_execute`. If a check's tool fails, that check is
+`can't tell: <error>`; move on to the next one.
 
 ## How to answer
 End with a ```json block. All four fields are required, and `evidence` is never omitted:

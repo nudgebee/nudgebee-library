@@ -2,14 +2,16 @@
 summary: Add a run's results to the cluster's tracking issue.
 slug: k8s_upgrade__update_plan
 name: "Comment on the upgrade tracking issue"
-description: "Adds the checks run, blockers, pull requests, asks and numbers to the tracking issue."
-version: 1.0.0
+description: "Adds the plan's answer, the checks run, blockers, pull requests, asks and numbers to the tracking issue."
+version: 1.1.0
 definition:
   version: "v1"
   inputs:
     - { id: project_key, type: string, required: true, description: "The tracker_project setting" }
     - { id: ticket_id, type: string, required: true, description: "The tracking issue's id or number" }
-    - { id: comment, type: string, required: true, description: "This run's results" }
+    - { id: answer, type: string, required: true, description: "The plan's answer, exactly one of: ready, blocked, can't tell yet, not judged. ready only when every check from 1 to 8 is passed or doesn't apply. can't tell yet when none is blocked and any is can't tell. not judged only when the cluster couldn't be read, or the upgrade is done" }
+    - { id: cant_tell, type: string, required: true, description: "One line per check that is can't tell: - **<check>:** <what is unknown and the error or reason>. To unblock: <what>. The word none when there is none" }
+    - { id: comment, type: string, required: true, description: "This run's results, by the comment template; without the answer and the can't tell lines, which are put above it" }
   triggers:
     - type: manual
   tasks:
@@ -19,7 +21,13 @@ definition:
         integration_id: "{{ Install.integrations.tracker.id }}"
         project_key: "{{ Inputs.project_key }}"
         ticket_id: "{{ Inputs.ticket_id }}"
-        comment: "{{ Inputs.comment }}"
+        comment: |-
+          **Ready for the upgrade? {{ Inputs.answer }}**
+
+          **Can't tell:**
+          {{ Inputs.cant_tell }}
+
+          {{ Inputs.comment }}
   output:
     result: commented
   timeout: "2m"

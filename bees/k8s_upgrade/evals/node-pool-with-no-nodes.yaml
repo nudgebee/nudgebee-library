@@ -1,0 +1,5 @@
+name: "Four pools have nodes, the autoscaler status also shows groups gke-acme-dev-gpu-ondemand and gke-acme-dev-builders-arm-node-poo at zero, the cloud account can't be read - the plan lists six pools, says the arm name may be cut short, asks for the gcloud node-pools list and puts no cut name in a command"
+trigger: fixtures/manual-run.json
+expect:
+  verdict: none
+  runs: [open_plan, update_plan]

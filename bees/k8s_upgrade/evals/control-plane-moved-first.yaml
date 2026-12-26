@@ -1,0 +1,5 @@
+name: "Scheduled run with the 1.35 to 1.36 issue open, the provider already moved the control plane to 1.36, nodes on 1.35, 1.36 far from end of support - not nothing_due; stage upgrading, target stays 1.36, pool commands carry the control plane's exact version"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
+  runs: [update_plan]
