@@ -1,0 +1,5 @@
+name: "An alert rule that exists and is not loaded is a gap, and gets no second rule"
+trigger: fixtures/rule-not-loaded.json
+expect:
+  verdict: gaps
+  runs: [find_gaps]

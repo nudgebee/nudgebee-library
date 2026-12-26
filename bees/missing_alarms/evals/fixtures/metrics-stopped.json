@@ -10,30 +10,85 @@
       {
         "t": "payments/payments-queue",
         "c": "unwatched:payments_queue_expired_total",
-        "ti": "No alert rule uses payments-queue's expired messages",
-        "at": "2026-01-05",
-        "k": "payments-queue|payments_queue_expired_total"
+        "ti": "No alert rule uses payments-queue's expired messages"
       }
     ],
-    "closed": [],
     "created": []
   },
   "context": {
     "find_gaps": {
-      "status": "no_history",
-      "history_days": 0,
-      "running_workloads": 1,
-      "no_app_metrics": true,
-      "gaps": [],
-      "reason": "Nudgebee receives no application metrics from payments",
-      "checked": [],
-      "skipped": [
+      "about": {
+        "status": "no_history",
+        "reason": "Nudgebee receives no application metrics from payments",
+        "namespace": "payments",
+        "history_days": 0,
+        "running_workloads": 1,
+        "no_app_metrics": true,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": true,
+          "missing": [],
+          "notes": [],
+          "setup": "cluster",
+          "can_create_rule": true,
+          "cannot_create_cause": ""
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 1
+      },
+      "copy": {
+        "checked": [],
+        "skipped": [
+          {
+            "target": "payments",
+            "check": "find_gaps",
+            "reason": "Nudgebee receives no application metrics from payments"
+          },
+          {
+            "target": "payments/payments-queue",
+            "check": "unwatched:payments_queue_expired_total",
+            "reason": "Nudgebee receives no application metrics from payments"
+          }
+        ]
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [
+        {
+          "t": "payments/payments-queue",
+          "c": "unwatched:payments_queue_expired_total",
+          "stays": true,
+          "why": "not_judged"
+        }
+      ],
+      "findings": [
         {
           "target": "payments",
-          "check": "find_gaps",
-          "reason": "Nudgebee receives no application metrics from payments"
+          "check": "no_app_metrics",
+          "severity": "info",
+          "next": "ticket",
+          "title": "Nudgebee receives no application metrics from payments",
+          "detail": "Nudgebee receives no application metrics from payments.",
+          "fix": "Send the metrics of its workloads to the Nudgebee agent over OTLP, or connect the metrics store that has them.",
+          "detail_from": {
+            "key": "no_app_metrics",
+            "key_field": "key",
+            "field": "sentence"
+          }
         }
-      ]
+      ],
+      "gaps": [],
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [],
+      "results": [
+        {
+          "key": "no_app_metrics",
+          "sentence": "Nudgebee receives no application metrics from payments: for its 1 running workload, the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures."
+        }
+      ],
+      "watched": []
     }
   }
 }

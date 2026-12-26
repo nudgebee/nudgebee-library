@@ -1,0 +1,51 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "context": {
+    "find_gaps": {
+      "about": {
+        "status": "not_supported",
+        "reason": "This account's metrics are in datadog, whose alert rules are not PromQL.",
+        "namespace": "payments",
+        "history_days": 0,
+        "running_workloads": 0,
+        "no_app_metrics": false,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": false,
+          "missing": [],
+          "notes": [],
+          "setup": "not_supported",
+          "can_create_rule": false,
+          "cannot_create_cause": "This account's metrics are in datadog, whose alert rules are not PromQL."
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 0
+      },
+      "copy": {
+        "checked": [],
+        "skipped": [
+          {
+            "target": "payments",
+            "check": "find_gaps",
+            "reason": "This account's metrics are in datadog, whose alert rules are not PromQL."
+          }
+        ]
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [],
+      "findings": [],
+      "gaps": [],
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [],
+      "results": [],
+      "watched": []
+    }
+  }
+}

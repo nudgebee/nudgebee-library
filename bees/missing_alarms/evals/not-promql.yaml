@@ -1,0 +1,5 @@
+name: "A metrics store without PromQL alert rules ends the check at once"
+trigger: fixtures/not-promql.json
+expect:
+  verdict: not_supported
+  runs: [find_gaps]

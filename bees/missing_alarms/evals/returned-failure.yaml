@@ -1,4 +1,4 @@
-name: "A failure that went away and came back is a gap again, below its old highest day"
+name: "A failure that an earlier plan lists as closed is a gap again when it comes back"
 trigger: fixtures/returned-failure.json
 expect:
   verdict: gaps

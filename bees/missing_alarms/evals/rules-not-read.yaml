@@ -1,0 +1,5 @@
+name: "When not every rule could be read, no failure is called unwatched and no rule is measured"
+trigger: fixtures/rules-not-read.json
+expect:
+  verdict: partial
+  runs: [find_gaps]

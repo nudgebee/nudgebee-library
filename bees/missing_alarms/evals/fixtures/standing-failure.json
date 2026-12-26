@@ -6,11 +6,75 @@
   },
   "context": {
     "find_gaps": {
+      "about": {
+        "status": "ok",
+        "reason": "",
+        "namespace": "payments",
+        "history_days": 14,
+        "running_workloads": 4,
+        "no_app_metrics": false,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": true,
+          "missing": [],
+          "notes": [],
+          "setup": "cluster",
+          "can_create_rule": true,
+          "cannot_create_cause": ""
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 1
+      },
+      "copy": {
+        "checked": [
+          {
+            "target": "payments",
+            "check": "no_app_metrics"
+          },
+          {
+            "target": "payments",
+            "check": "find_gaps"
+          },
+          {
+            "target": "payments",
+            "check": "alert_rules"
+          }
+        ],
+        "skipped": []
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [],
+      "findings": [
+        {
+          "target": "payments/payments-worker",
+          "check": "standing:payments_messages_dropped_total",
+          "severity": "warning",
+          "next": "ticket",
+          "title": "payments_messages_dropped_total on payments-worker rises every day, and no alert rule covers it",
+          "detail": "payments_messages_dropped_total on payments-worker rises every day, and no alert rule covers it.",
+          "fix": "Fix the cause, or mark this Not needed if it is expected. An alert would fire all the time.",
+          "detail_from": {
+            "key": "payments-worker|payments_messages_dropped_total",
+            "key_field": "key",
+            "field": "sentence"
+          },
+          "value": 57400,
+          "unit": "failures"
+        }
+      ],
       "gaps": [
         {
+          "target": "payments/payments-worker",
+          "check": "standing:payments_messages_dropped_total",
+          "key": "payments-worker|payments_messages_dropped_total",
           "metric": "payments_messages_dropped_total",
           "workload": "payments-worker",
-          "label": "k8s_deployment_name",
+          "rules_status": "unwatched",
+          "shape": "standing",
+          "total": 57400,
+          "highest": 4100,
           "days": [
             4100,
             4100,
@@ -27,18 +91,30 @@
             4100,
             4100
           ],
-          "total": 57400,
-          "highest": 4100,
-          "shape": "standing",
+          "same_as": [],
+          "made_of": [],
           "alerts": [
             {
               "alert": "HighErrorLogs",
               "events": 9
             }
-          ]
+          ],
+          "known": false,
+          "broker_counts": [],
+          "alerts_status": "matched",
+          "rule": null
         }
-      ]
-    },
-    "rules": "no rule uses payments_messages_dropped_total"
+      ],
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [],
+      "results": [
+        {
+          "key": "payments-worker|payments_messages_dropped_total",
+          "sentence": "`payments_messages_dropped_total` on payments/payments-worker rose by 57400 in the last 14 days, highest 4100."
+        }
+      ],
+      "watched": []
+    }
   }
 }

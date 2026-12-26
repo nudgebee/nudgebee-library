@@ -6,11 +6,75 @@
   },
   "context": {
     "find_gaps": {
+      "about": {
+        "status": "ok",
+        "reason": "",
+        "namespace": "payments",
+        "history_days": 14,
+        "running_workloads": 4,
+        "no_app_metrics": false,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": true,
+          "missing": [],
+          "notes": [],
+          "setup": "cluster",
+          "can_create_rule": true,
+          "cannot_create_cause": ""
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 1
+      },
+      "copy": {
+        "checked": [
+          {
+            "target": "payments",
+            "check": "no_app_metrics"
+          },
+          {
+            "target": "payments",
+            "check": "find_gaps"
+          },
+          {
+            "target": "payments",
+            "check": "alert_rules"
+          }
+        ],
+        "skipped": []
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [],
+      "findings": [
+        {
+          "target": "payments/payments-api",
+          "check": "skips_namespace:payments_queue_expired_total",
+          "severity": "warning",
+          "next": "ticket",
+          "title": "Alert rule PaymentsExpiring leaves out payments",
+          "detail": "Alert rule PaymentsExpiring leaves out payments.",
+          "fix": "Add payments to the rule's selector in PrometheusRule monitoring/payments. A person changes it there.",
+          "detail_from": {
+            "key": "payments-api|payments_queue_expired_total",
+            "key_field": "key",
+            "field": "sentence"
+          },
+          "value": 235,
+          "unit": "failures"
+        }
+      ],
       "gaps": [
         {
+          "target": "payments/payments-api",
+          "check": "skips_namespace:payments_queue_expired_total",
+          "key": "payments-api|payments_queue_expired_total",
           "metric": "payments_queue_expired_total",
           "workload": "payments-api",
-          "label": "k8s_deployment_name",
+          "rules_status": "skips_namespace",
+          "shape": "new",
+          "total": 235,
+          "highest": 140,
           "days": [
             0,
             0,
@@ -27,13 +91,40 @@
             95,
             0
           ],
-          "total": 235,
-          "highest": 140,
-          "shape": "new",
-          "alerts": []
+          "same_as": [],
+          "made_of": [
+            {
+              "labels": "reason=ttl",
+              "count": 235
+            }
+          ],
+          "alerts": [],
+          "known": false,
+          "broker_counts": [],
+          "alerts_status": "not_matched",
+          "rule": {
+            "alert": "PaymentsExpiring",
+            "kind": "PrometheusRule",
+            "object": "monitoring/payments",
+            "group": "payments",
+            "expr": "payments_queue_expired_total{namespace=~\"shop|web\"} > 0",
+            "selector": "payments_queue_expired_total{namespace=~\"shop|web\"}",
+            "via": "",
+            "loaded": "yes",
+            "loaded_reason": ""
+          }
         }
-      ]
-    },
-    "rules": "alert PaymentsExpiring uses payments_queue_expired_total with namespace=~\"shop|web\"; no other copy"
+      ],
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [],
+      "results": [
+        {
+          "key": "payments-api|payments_queue_expired_total",
+          "sentence": "`payments_queue_expired_total` on payments/payments-api rose by 235 in the last 14 days, highest 140."
+        }
+      ],
+      "watched": []
+    }
   }
 }

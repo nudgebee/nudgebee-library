@@ -6,9 +6,53 @@
   },
   "context": {
     "find_gaps": {
+      "about": {
+        "status": "ok",
+        "reason": "",
+        "namespace": "payments",
+        "history_days": 14,
+        "running_workloads": 4,
+        "no_app_metrics": false,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": true,
+          "missing": [],
+          "notes": [],
+          "setup": "cluster",
+          "can_create_rule": true,
+          "cannot_create_cause": ""
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 0
+      },
+      "copy": {
+        "checked": [
+          {
+            "target": "payments",
+            "check": "no_app_metrics"
+          },
+          {
+            "target": "payments",
+            "check": "find_gaps"
+          },
+          {
+            "target": "payments",
+            "check": "alert_rules"
+          }
+        ],
+        "skipped": []
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [],
+      "findings": [],
       "gaps": [],
-      "history_days": 14,
-      "no_app_metrics": false
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [],
+      "results": [],
+      "watched": []
     }
   }
 }

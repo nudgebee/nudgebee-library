@@ -1,8 +1,8 @@
 schema: bee/v1
 name: missing_alarms                    # canonical: snake_case, fixed forever
 display_name: Alert Gap Finder
-version: 0.2.5
-description: Once a day, compares the failures the workloads of the namespaces you choose report as metrics (dropped messages, timeouts, rejected requests) with the alert rules your cluster has, and lists the few gaps that matter - a failure no alert rule uses, a rule that leaves the namespace out, a failure that happens every day, a namespace whose application metrics do not reach Nudgebee - each with up to 14 days of numbers. For the clearest ones it measures an alert rule on those days, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Never changes routing, paging configuration or a rule it did not create.
+version: 0.3.0
+description: Once a day, compares the failures the workloads of the namespaces you choose report as metrics (dropped messages, timeouts, rejected requests) with the alert rules your cluster has loaded, and lists the few gaps that matter - a failure no alert rule uses, a rule that exists but is not loaded and so cannot fire, a rule that leaves the namespace out, a failure that happens every day, a namespace whose application metrics do not reach Nudgebee - each with up to 14 days of numbers. When it cannot read every rule, it says so instead of calling a failure unwatched. For the clearest gaps it measures an alert rule on those days, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules, checked to be loaded, and pages through your existing Alertmanager routes. Never changes routing, paging configuration or a rule it did not create.
 author: { name: Nudgebee }
 
 install:
@@ -24,7 +24,7 @@ report:
   channel: report_channel
 
 output:                                 # summary, evidence and runs are built in
-  verdict: { enum: [gaps, none, partial, no_scope] }
+  verdict: { enum: [gaps, none, partial, no_scope, not_supported] }
   checked:
     type: array
     items:
@@ -68,7 +68,7 @@ output:                                 # summary, evidence and runs are built i
         unit: { enum: [failures, rules] }
         link: { type: string }
         state: { enum: [open, planned] }
-        next: { enum: [review, ticket] }
+        next: { enum: [ticket] }
         fix: { type: string }
         fix_code: { type: string }
         evidence:
@@ -101,10 +101,11 @@ memory:
   plan_field: plan
   plan_from: schedule
 
-# One finding per gap: target <namespace>/<workload>, check unwatched:<metric>, standing:<metric> or
-# skips_namespace:<alert>; target <namespace>, check no_app_metrics; and one per created rule (check
-# created:<alert>, which offers "remove"). A namespace that could not be read is listed in skipped, so
-# its findings show as not checked in this run instead of vanishing.
+# One finding per gap: target <namespace>/<workload>, check unwatched:<metric>, standing:<metric>,
+# not_loaded:<metric> or skips_namespace:<metric>; target <namespace>, check no_app_metrics or
+# alert_rules (not every rule could be read); and one per created rule (check created:<alert>, which
+# offers "remove"). A namespace that could not be read is listed in skipped, so its findings show as
+# not checked in this run instead of vanishing.
 findings:
   checked_field: checked
   skipped_field: skipped

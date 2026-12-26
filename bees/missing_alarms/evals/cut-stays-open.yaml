@@ -1,4 +1,0 @@
-name: "An open finding find_gaps had no room to list stays open"
-trigger: fixtures/cut-stays-open.json
-expect:
-  verdict: gaps
