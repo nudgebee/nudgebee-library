@@ -1,0 +1,5 @@
+name: "A namespace whose metrics stopped arriving keeps its open findings"
+trigger: fixtures/metrics-stopped.json
+expect:
+  verdict: gaps
+  runs: [find_gaps]

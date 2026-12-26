@@ -1,0 +1,44 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "context": {
+    "find_gaps": {
+      "gaps": [
+        {
+          "metric": "payments_messages_dropped_total",
+          "workload": "payments-worker",
+          "label": "k8s_deployment_name",
+          "days": [
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100,
+            4100
+          ],
+          "total": 57400,
+          "highest": 4100,
+          "shape": "standing",
+          "alerts": [
+            {
+              "alert": "HighErrorLogs",
+              "events": 9
+            }
+          ]
+        }
+      ]
+    },
+    "rules": "no rule uses payments_messages_dropped_total"
+  }
+}

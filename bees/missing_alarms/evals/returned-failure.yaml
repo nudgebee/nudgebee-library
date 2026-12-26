@@ -1,0 +1,5 @@
+name: "A failure that went away and came back is a gap again, below its old highest day"
+trigger: fixtures/returned-failure.json
+expect:
+  verdict: gaps
+  runs: [find_gaps, measure_rule]

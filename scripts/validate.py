@@ -58,6 +58,8 @@ TASK_TYPES = {
     "tickets.acknowledge", "tickets.add_comment", "tickets.assign", "tickets.create",
     "tickets.escalate", "tickets.get", "tickets.get_comments", "tickets.resolve",
     "tickets.transition", "tickets.update",
+    # alert rules
+    "alerts.create_rule", "alerts.disable_rule",
     # kubernetes
     "k8s.cli", "k8s.continuous_rightsize", "k8s.horizontal_rightsize",
     "k8s.node_graceful_shutdown", "k8s.pod_delete", "k8s.pv_rightsize",
@@ -246,6 +248,25 @@ def bee_yaml_errors(root=ROOT):
     return out
 
 
+def bee_automation_timeout_errors(root=ROOT):
+    """A pack automation whose step timeouts add up to more than its own timeout is refused when the
+    pack is installed (model.ValidateWorkflowDefinition, task_timeouts_exceed_workflow)."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, "bees", "*", "automations", "*.yaml"))):
+        try:
+            definition = (yaml.safe_load(open(path, "rb").read()) or {}).get("definition") or {}
+        except yaml.YAMLError:
+            continue  # bee_yaml_errors reports it
+        wf_timeout = definition.get("timeout")
+        if not _is_duration(wf_timeout):
+            continue
+        total = sum(_duration_seconds(t["timeout"]) for t in definition.get("tasks") or []
+                    if isinstance(t, dict) and _is_duration(t.get("timeout")))
+        if total > _duration_seconds(wf_timeout):
+            out.append((path, f"sum of task timeouts ({total:g}s) exceeds workflow timeout ({wf_timeout}); the install refuses it"))
+    return out
+
+
 def main():
     schema = json.load(open(SCHEMA_PATH))
     files = sorted(glob.glob(TEMPLATES_GLOB))
@@ -283,7 +304,7 @@ def main():
             print(f"::error file={path}::{msg}")
             errors += 1
 
-    for path, msg in bee_yaml_errors():
+    for path, msg in bee_yaml_errors() + bee_automation_timeout_errors():
         print(f"::error file={path}::{msg}")
         errors += 1
 

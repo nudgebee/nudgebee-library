@@ -1,0 +1,14 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "context": {
+    "find_gaps": {
+      "gaps": [],
+      "history_days": 14,
+      "no_app_metrics": false
+    }
+  }
+}
