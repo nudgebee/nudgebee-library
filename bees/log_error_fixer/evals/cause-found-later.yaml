@@ -1,0 +1,5 @@
+name: "An error reported without a cause is explained on a later run, and is not counted as new"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
+  runs: [scan_errors]
