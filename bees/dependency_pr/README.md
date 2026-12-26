@@ -69,6 +69,8 @@ Example comment:
 - **GitHub only.** Actions logs older than the repository's retention can't be read.
 - **Repository list:** it's kept to the list by its instructions. The posting step itself only checks that the pull
   request is Dependabot's and hasn't moved on.
+- **GitHub access limited to some repositories:** it can't search your code or, unless the package's repository can be
+  read, its releases. It uses the notes Dependabot copied into the pull request, and more major updates get "Can't tell".
 - **Per run:** up to 2 pull requests are checked in depth and 10 green patch or minor ones; the rest wait for the
   next run, 30 minutes later.
 - **Quiet times:** a verdict that waits for posting to be switched on is offered again within a day and 6 hours, not

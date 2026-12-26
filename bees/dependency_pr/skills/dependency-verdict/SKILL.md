@@ -8,7 +8,8 @@ description: How to judge one Dependabot pull request - its updates from Dependa
 A Dependabot pull request changes manifests and lockfiles, not code. So the code on the base branch is the code to
 search, and a build, type, lint or import error that the base branch doesn't have is the update's. Everything below
 uses `github_execute` (`gh`, read only). Keep outputs small: always `--jq`, `head`, `grep`. A call that fails with a
-network error (`connection reset`, `release not found` on a tag you know exists): retry it once.
+network error (`connection reset`, `release not found` on a tag you know exists): retry it once. On a limited
+connection (the agent's step 2), use §7's commands in place of the ones in §1 to §5 that it names.
 
 ## 1. The updates: Dependabot's own commit
 
@@ -167,3 +168,54 @@ argument or option the notes name too, with context (`grep -n -A 8 'messages.cre
   tests "not verified: 438 fail on this run, the check allows failures, and there's no recent base run to compare".
 - Go group in `/llm/code-analysis`, only the OpenShift job fails: `Error: Unable to find a match: nodejs npm` (dnf) →
   `infra`; the service's own lint and tests passed → `safe`.
+
+## 7. On a limited connection
+
+The connection reads only the repositories it was given (the agent's step 2 has the rules for every call). The verdict
+rules (§6) don't change.
+
+**The listing** (the agent's step 3). It reads every open pull request, so it takes longer:
+
+```
+gh pr list -R <repo> --state open --limit 1000 --json number,author,createdAt,headRefName,headRefOid,statusCheckRollup,reviews --jq '.[] | select(.author.login | IN("app/dependabot", "dependabot[bot]")) | {n: .number, at: .createdAt, branch: .headRefName, head: .headRefOid, running: ([.statusCheckRollup[] | select((.status // "COMPLETED") != "COMPLETED")] | length), failing: [.statusCheckRollup[] | select(.conclusion == "FAILURE") | (.workflowName // "") + " / " + (.name // .context)], marker: ([.reviews[] | select(.body | contains("nudgebee-dependency-pr v1")) | {by: .author.login, line: (.body | capture("(?<m><!-- nudgebee-dependency-pr v1 [^>]*-->)").m)}] | last)}'
+```
+
+**The updates (§1).** The first command works as written. The second:
+
+```
+gh pr view <n> -R <repo> --json body --jq '[.body | split("\n")[] | select(test("^(Bumps|Updates) "))][:40][]'
+```
+
+**The jobs (§2).** In place of `gh pr checks`:
+
+```
+gh pr view <n> -R <repo> --json statusCheckRollup --jq '.statusCheckRollup[] | [(.conclusion // .state // .status), .workflowName, (.name // .context), (.detailsUrl // .targetUrl)] | @tsv'
+```
+
+- A job listed twice with different results: read what started each run (`gh run view <run> -R <repo> --json event --jq
+  .event`). The same event: the higher run id counts. Different events: both count, so one failure is a failing job.
+- The workflow file can't be read: go by the job's and the workflow's names.
+
+**Logs (§3).** `gh run view -R <repo> --job <job id> --log-failed`, or `--log` for test summaries, without the filters
+after it. Apply the same rules to what it prints.
+
+**Release notes (§4).** Try the package's own releases first, with `repo` set to the package's repository:
+`gh release list -R <owner>/<pkg repo> --limit 100`, then `gh release view <tag> -R <owner>/<pkg repo> --json body --jq
+.body` for the releases §4 says to read. The first is refused: no package's releases can be read this run. Then use the
+notes Dependabot copied into the pull request's body:
+
+```
+gh pr view <n> -R <repo> --json body --jq '[.body | split("\n")[] | select(test("^(Bumps|Updates) |<h[1-3]>|truncated|breaking|remov|deprecat|migrat|<term>"; "i"))][:150][]'
+```
+
+- `<term>` is a plain word from the log, never a path or an address: for `github.com/acme/lib`, `lib`.
+- A line belongs to the package of the `Bumps` or `Updates` line above it.
+- The copy is incomplete. Each package's notes start at the newest release and stop at `(truncated)`, and the body
+  stops at about 65,000 characters. For a major update, the notes count as read only when they show the first release
+  of each major in range. Otherwise they weren't read: `cant_tell`, even with every check green and no line matched.
+
+**Where the code uses it (§5).** It can't be searched. Name only a `path:line` a failing log prints. A breaking change in
+the notes whose use you couldn't look up is `cant_tell`, unless a failing job already decides the verdict.
+
+When a verdict is `cant_tell` for one of these reasons, `change` says what couldn't be read and that the GitHub
+connection is limited to some repositories, so a person knows what to check.

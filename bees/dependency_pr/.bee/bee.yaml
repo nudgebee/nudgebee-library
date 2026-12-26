@@ -1,7 +1,7 @@
 schema: bee/v1
 name: dependency_pr                      # canonical: snake_case, fixed forever
 display_name: Dependency PR Reviewer
-version: 0.5.0
+version: 0.5.1
 description: Says whether each open Dependabot pull request is safe to merge, needs a change or is breaking - from its CI logs, the release notes between the two versions and where your code uses what changed - and posts that verdict on the pull request, with the evidence. It never approves, merges or pushes. On the repositories you list, it starts when a Dependabot pull request opens, closes or gets new commits, and at least every 6 hours.
 author: { name: Nudgebee }
 
