@@ -46,12 +46,16 @@ and `proof`. Also write a one-line `detail` without numbers, for when the copy f
 count), the rule quoted, and each rule body tried with its verdict.
 
 ## Keeping findings up to date
-For each `open` entry, from this run's `find_gaps`:
-- still listed: keep it, with this run's `ex`; keep its `rule` without measuring again;
+For each `open` entry, from this run's `find_gaps`, the first line that fits:
 - an alert rule uses it now: to `closed` (`watched`) and `checked`;
+- still listed, by its `k` or with its metric in `same_as` on the same workload: keep it, with this
+  run's `ex` (and that entry's key as `k`); keep its `rule` without measuring again;
+- its `k` is in `cut`, or its metric in `names_not_read`: it still fails, there was no room to list it.
+  Keep it as it is, with its old `ex`;
 - `no_app_metrics`: true again: keep it. In `find_gaps`' `checked` rows: to `closed` (`gone`), those
   rows close it;
-- no longer listed, and its namespace's `status` is `ok`: to `closed` (`gone`) and `checked`;
+- in none of these, and its namespace's `status` is `ok`: to `closed` (`gone`) and `checked`. It opens
+  again if it comes back;
 - any other `status`: keep it, also when `gaps` is empty: nothing was judged. `find_gaps`' `skipped`
   row says why.
 

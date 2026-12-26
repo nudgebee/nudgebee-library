@@ -9,13 +9,15 @@
 # - Days are the 24-hour windows ending at the last full hour, the same as find_gaps'.
 #
 # Verdicts:
-#   usable            it fired on the day the counter rose most, at most 5 times in 14 days (3 in
-#                     7: fewer when the store holds fewer days), and
-#                     for at most 60 minutes on any day besides its longest firing;
+#   usable            it fired on that workload on the day its counter rose most, at most 5 times in
+#                     14 days (3 in 7: fewer when the store holds fewer days), for at most 60 minutes
+#                     on any day besides its longest firing, and it stopped when the failure did;
 #   never_fired       it would not have fired at all: a quiet rule is not shown to be a useful one;
-#   missed_worst_day  it fired, but not on the day the counter rose most;
+#   missed_worst_day  it fired, but not on that workload on the day its counter rose most;
 #   too_early         the store holds under 3 days of the namespace's application metrics;
-#   too_noisy         more firings than that, over 60 minutes on a day, or over 20 series in a day;
+#   too_noisy         more firings than that, over 60 minutes on a day, or over 20 series in a day; or
+#                     it stays on: over 60 minutes on a day the counter did not rise where it fired,
+#                     or one firing over a quarter of the days judged (an always-on rule is one firing);
 #   no_failure        the counter did not rise on that workload;
 #   too_large         a day's answer holds over 500 firing series;
 #   query_refused     the store refused or failed a query;
@@ -30,7 +32,7 @@
 summary: Measure one alert rule, as it would ship, on the account's last days (up to 14) - each time it would have fired, next to how much the failure rose.
 slug: missing_alarms__measure_rule
 name: "Measure an alert rule"
-description: "Evaluates an alert rule's expression and for on the account's own metrics for up to 14 days, the way Prometheus would fire it, and answers whether it is usable: it fires on the day the failure rose most and at most 5 times. Makes no change."
+description: "Evaluates an alert rule's expression and for on the account's own metrics for up to 14 days, the way Prometheus would fire it, and answers whether it is usable: it fires on the day the failure rose most, at most 5 times, and stops when the failure does. Makes no change."
 version: 1.0.0
 definition:
   version: "v1"
@@ -269,18 +271,20 @@ definition:
             if (bigDay) return answer("too_large", "Not measured: it fires on " + data.fired[bigDay].series + " series in one day, too many to judge.");
 
             if (data.counter_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the query on " + p.metric + ".");
-            // The counter per day on the workload, days[0] the oldest, as find_gaps reads it.
-            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rose = [];
+            // The counter per day on the workload (rose), days[0] the oldest, as find_gaps reads it, and
+            // on every other workload that reports it (counters): the rule may fire on any of them.
+            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rose = [], counters = [];
             for (var i = 0; i < 14; i++) rose.push(0);
             function dayOf(t) { return 13 - Math.floor((p.end_unix - t) / 86400); }
             (data.counter || []).forEach(function (q) {
               (q.payload || []).forEach(function (r) {
                 var l = r.metric || {}, k = LABELS.filter(function (x) { return l[x]; })[0];
-                if (!k || l[k] !== p.workload) return;
+                var c = { l: l, own: !!k && l[k] === p.workload, up: rose.map(function () { return 0; }) };
                 (r.timestamps || []).forEach(function (t, n) {
                   var d = 13 - Math.round((p.end_unix - ts(t)) / 86400), v = Number(r.values[n]);
-                  if (d >= 0 && d < 14 && v > 0) rose[d] += v;
+                  if (d >= 0 && d < 14 && v > 0) { c.up[d] += v; if (c.own) rose[d] += v; }
                 });
+                counters.push(c);
               });
             });
             if (data.history_status !== "COMPLETED") return answer("query_refused", "Not measured: the metrics store refused the query for how many days it holds.");
@@ -312,26 +316,50 @@ definition:
               if (j) { j.e = Math.max(j.e, e.e); } else joined.push({ s: e.s, e: e.e, l: e.l });
             });
             var tooMany = Object.keys(data.fired).filter(function (k) { return data.fired[k].series > 20; });
+            // The counters a firing can be about: those no workload label of the firing contradicts. A
+            // rule that keeps no such label can be about any; one in another namespace is about none.
+            function about(e) {
+              var l = e.l || {};
+              if (l.namespace && l.namespace !== p.ns) return [];
+              return counters.filter(function (c) { return LABELS.every(function (x) { return !l[x] || !c.l[x] || l[x] === c.l[x]; }); });
+            }
+            function roseOn(cs, d) { return cs.reduce(function (sum, c) { return sum + (c.up[d] || 0); }, 0); }
             // Minutes firing per day, without the longest firing: a real failure may last.
             function len(e) { return (e.e - e.s + step) / 60; }
-            var longest = null, perDay = {}, worst = 0, onTop = false;
+            function minutesIn(e, d) {
+              var to = p.end_unix - (13 - d) * 86400;
+              return Math.max(0, Math.min(e.e, to) - Math.max(e.s - step, to - 86400)) / 60;
+            }
+            // quiet: the most minutes one series fired on a day its counter did not rise, the longest
+            // firing included: a rule that is on while nothing fails is not about the failure.
+            var longest = null, perDay = {}, worst = 0, onTop = false, quietDay = {}, quiet = 0;
             joined.forEach(function (e) {
+              var cs = about(e);
               if (longest === null || len(e) > len(longest)) longest = e;
-              if (dayOf(e.s) <= topDay && dayOf(e.e) >= topDay) onTop = true;
+              if (dayOf(e.s) <= topDay && dayOf(e.e) >= topDay && cs.some(function (c) { return c.own; })) onTop = true;
+              for (var d = 0; cs.length && d < 14; d++) {
+                if (roseOn(cs, d) > 0) continue;
+                var id = d + JSON.stringify(e.l);
+                quietDay[id] = (quietDay[id] || 0) + minutesIn(e, d);
+                quiet = Math.max(quiet, quietDay[id]);
+              }
             });
             joined.forEach(function (e) { if (e !== longest) { var d = dayOf(e.s); perDay[d] = (perDay[d] || 0) + len(e); worst = Math.max(worst, perDay[d]); } });
             var list = joined.slice(0, 10).map(function (e) {
-              return hm(e.s) + " for " + Math.round(len(e)) + " min on " + lbl(e.l) + " (the counter rose by " + Math.round(rose[dayOf(e.s)] || 0) + " that day)";
+              var cs = about(e);
+              return hm(e.s) + " for " + Math.round(len(e)) + " min on " + lbl(e.l) + (cs.length ? " (the counter rose by " + Math.round(roseOn(cs, dayOf(e.s))) + " there that day)" : "");
             });
-            var topText = p.metric + " rose most in the 24 hours to " + hm(p.end_unix - (13 - topDay) * 86400) + ", by " + Math.round(top);
+            var topText = p.metric + " on " + p.workload + " rose most in the 24 hours to " + hm(p.end_unix - (13 - topDay) * 86400) + ", by " + Math.round(top);
             var epText = joined.length === 0 ? "it would not have fired " + period
               : "it would have fired " + joined.length + " time" + (joined.length > 1 ? "s" : "") + " " + period + ": " + list.join("; ") + (joined.length > 10 ? "; …" : "");
-            var extra = { firings: joined.length, worst_day_minutes: Math.round(worst), highest_day_rise: Math.round(top), fired_on_highest_day: onTop, episodes: list, history_days: H };
+            var extra = { firings: joined.length, worst_day_minutes: Math.round(worst), longest_minutes: longest ? Math.round(len(longest)) : 0, quiet_day_minutes: Math.round(quiet), highest_day_rise: Math.round(top), fired_on_highest_day: onTop, episodes: list, history_days: H };
             if (tooMany.length) return answer("too_noisy", "Fires too often: on more than 20 series in one day " + period + ".", extra);
             if (joined.length === 0) return answer("never_fired", "Not shown to work: " + epText + "; " + topText + ".", extra);
             if (joined.length > most) return answer("too_noisy", "Fires too often: " + epText + ".", extra);
             if (worst > 60) return answer("too_noisy", "Fires too long: " + Math.round(worst) + " minutes on one day besides its longest firing; " + epText + ".", extra);
-            if (!onTop) return answer("missed_worst_day", "Misses the worst day: " + topText + ", and it did not fire then; " + epText + ".", extra);
+            if (quiet > 60) return answer("too_noisy", "Fires while nothing fails: " + Math.round(quiet) + " minutes on a day the counter did not rise; " + epText + ".", extra);
+            if (len(longest) > H * 1440 / 4) return answer("too_noisy", "Stays on too long: " + Math.round(len(longest) / 60) + " hours at once, over a quarter of the " + H + " days; " + epText + ".", extra);
+            if (!onTop) return answer("missed_worst_day", "Misses the worst day: " + topText + ", and it did not fire on it then; " + epText + ".", extra);
             return answer("usable", "Measured on this account's metrics, evaluated every " + step + "s: " + epText + ". " + topText + ".", extra);
           })()
       timeout: "30s"

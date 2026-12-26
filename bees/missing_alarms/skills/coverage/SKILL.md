@@ -14,12 +14,15 @@ Run `find_gaps` for every chosen namespace, all in the same turn. Under `decide.
 - `status` other than `ok` (`query_refused`, `too_early`, `no_history`): the namespace's failures were
   not judged. Never say it has no gaps; its open `unwatched`, `standing` and `skips_namespace` findings
   stay as they are;
+- `cut` (keys) and `names_not_read` (metrics): failures there was no room to list or to read. They are
+  still failures: say how many in the summary, and never close an open finding because of them;
 - `checked` and `skipped`: rows to copy as they are into the answer's fields of the same name.
 Never look for more failures yourself.
 
 ## 2. Match them with the alert rules
-In one go for all namespaces, read the rules that use any `metric` or `same_as` name (agent prompt,
-"Reading the cluster's rules": both rule kinds and every rule ConfigMap, recording rules, patterns).
+In one go for all namespaces, read the rules that use any `metric` or `same_as` name, or the metric of
+an `open` entry in the plan (agent prompt, "Reading the cluster's rules": both rule kinds and every
+rule ConfigMap, recording rules, patterns).
 Then each entry is one of:
 - **watched**: an alert rule uses it and matches this namespace. No namespace matcher in the rule
   means it matches all. Several copies of a rule count as one: one matching copy is enough;
@@ -43,7 +46,10 @@ because its numbers look small, or because the workload had other alerts: say th
 Two entries that are one failure seen from two sides (dropped by one workload, rejected at the
 broker) are one finding on the workload that causes it, naming the other.
 
-An entry in the plan's `closed` stays closed, unless its last day in `days` is over 3 times `hi`.
+A gap in the plan's `closed`:
+- `not_needed`: a person said no, so it stays closed, unless its last day in `days` is over 3 times `hi`;
+- `gone` or `watched`: it holds nothing back. When it is a gap today, whatever its size, take it out of
+  `closed` and open it.
 
 ## 4. Measure a rule
 For at most 2 `unwatched` gaps a run that have no measured rule yet, `new` first, then the highest
@@ -56,6 +62,8 @@ For at most 2 `unwatched` gaps a run that have no measured rule yet, `new` first
 - `alert`: PascalCase, what fails, e.g. `PaymentsQueueDropping`; not a name `get_event_rules` shows.
 Run `measure_rule` with it and the gap's `namespace`, `metric` and `workload`:
 - `usable`: the finding offers this rule;
-- `too_noisy`: raise `n` or `for`; `missed_worst_day` or `never_fired`: lower them. At most 3 bodies;
+- `too_noisy`: raise `n` or `for`. A reason that says it fires while nothing fails or stays on too long
+  usually means `expr` reads the counter's value: compare its `increase` over a window instead;
+- `missed_worst_day` or `never_fired`: lower them. At most 3 bodies;
   none usable: the finding stays, without a rule, and says which were tried;
 - `query_refused`, `too_large`, `too_early`, or a run that failed with `too_coarse:`: no rule this time.

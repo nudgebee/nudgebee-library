@@ -10,7 +10,8 @@ Finds failures your applications already report but no alert watches, in the nam
    - an alert rule that leaves the namespace out, with the changed expression;
    - a namespace whose application metrics do not reach Nudgebee.
 3. For the clearest gaps, writes an alert rule and measures it on the same days. It offers a rule
-   only when it would have fired on the day the failure rose most, and at most 5 times in 14 days.
+   only when it would have fired on that workload on the day the failure rose most, at most 5 times
+   in 14 days, and stopped when the failure did.
 4. In chat, `create <finding>` asks a person to approve, measures the rule again, and creates it in
    the cluster's Prometheus rules; `remove <alert>` turns it off again.
 

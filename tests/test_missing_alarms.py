@@ -136,5 +136,108 @@ class FindGapsDecideTest(unittest.TestCase):
         self.assertEqual([(g["key"], g["total"], g["days"]) for g in got["gaps"]], [("api|payments_dropped_total", 42, [0, 40, 2])])
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the steps' scripts")
+class RuleVerdictTest(unittest.TestCase):
+    """What the measurement says of a rule, from its steps' own scripts and made-up firings. create_rule's
+    steps are run: they are measure_rule's (see above), and its gate is what lets a rule be created."""
+
+    RISES = [0, 0, 0, 0, 0, 0, 0, 0, 0, 140, 0, 0, 95, 0]
+    API = {"namespace": "payments", "k8s_deployment_name": "payments-api"}
+    WORKER = {"namespace": "payments", "k8s_deployment_name": "payments-worker"}
+
+    # firings: [labels, first minute, minutes] from the start of the 14 days; counters: [labels, rises].
+    SCRIPT = """
+      var c = %s, step = 60;
+      function run(id, data) { return new Function("data", "return " + c.steps[id])(data); }
+      var plan = run("plan", { alert: "PaymentsDropping", expr: "payments_dropped_total > 0", "for": "5m", severity: "warning",
+                               step: step, ns: "payments", metric: "payments_dropped_total", workload: "payments-api" });
+      var end = plan.end_unix, begin = end - 14 * 86400;
+      function points(f, from, to) {
+        var out = [], first = begin + f[1] * 60;
+        for (var t = from; t <= to; t += step) if (t >= first && t < first + f[2] * 60) out.push(t);
+        return out;
+      }
+      function key(p, i) { return p + (i < 10 ? "0" : "") + i; }
+      var noise = [], history = [];
+      for (var k = 0; k < 14; k++) {
+        var to = end - k * 86400;
+        noise.push({ query_key: key("d", k), payload: c.firings.map(function (f) { return { metric: f[0], values: [points(f, to - 86400 + step, to).length] }; })
+          .filter(function (r) { return r.values[0] > 0; }) });
+        history.push({ query_key: key("h", k), payload: k < c.history ? [{ metric: {}, values: [5] }] : [] });
+      }
+      var days = run("days", { end: end, status: "COMPLETED", metrics: noise });
+      var episodes = days.list.map(function (d) {
+        var payload = c.firings.map(function (f) {
+          var ts = points(f, Date.parse(d.start) / 1000, Date.parse(d.end) / 1000);
+          return { metric: f[0], timestamps: ts, values: ts.map(function () { return 6; }) };
+        });
+        return { key: d.key, status: "COMPLETED", runs: JSON.stringify(run("runs", { step: step, status: "COMPLETED", metrics: [{ payload: payload }] })) };
+      });
+      var counter = [{ payload: c.counters.map(function (s) {
+        return { metric: s[0], timestamps: s[1].map(function (_, i) { return end - (13 - i) * 86400; }), values: s[1] };
+      }) }];
+      var got = run("decide", { plan: plan, noise_status: "COMPLETED", noise_error: "", fired: days.fired, history_status: "COMPLETED",
+                                history: history, counter_status: "COMPLETED", counter: counter, episodes: episodes });
+      try { run("gate", got); got.created = true; } catch (e) { got.created = false; }
+      console.log(JSON.stringify(got));
+    """
+
+    def measure(self, firings, counters=None, history=14):
+        steps = {}
+        for task in load("create_rule")["definition"]["tasks"]:
+            for t in [task] + (task["params"].get("tasks") or []):
+                if t["type"] == "data.transform":
+                    steps[t["id"]] = t["params"]["expression"].strip()
+        case = {"steps": steps, "firings": firings, "history": history,
+                "counters": counters or [[{"k8s_deployment_name": "payments-api"}, self.RISES]]}
+        out = subprocess.run(["node", "-"], input=self.SCRIPT % json.dumps(case), capture_output=True, text=True, check=True)
+        got = json.loads(out.stdout)
+        self.assertEqual(got["created"], got["verdict"] == "usable")
+        return got
+
+    @staticmethod
+    def at(day, hour=0):
+        return (day * 24 + hour) * 60
+
+    def test_a_rule_that_fires_on_the_failure_is_usable(self):
+        got = self.measure([[self.API, self.at(9, 5), 20], [self.API, self.at(12, 5), 10]])
+        self.assertEqual((got["verdict"], got["firings"]), ("usable", 2))
+        self.assertIn("(the counter rose by 140 there that day)", got["results"][0]["sentence"])
+
+    def test_a_rule_that_never_clears_is_not_usable(self):
+        # One firing however long it lasts, so the number of firings alone lets it through.
+        for name, start, minutes in (("always on", 0, self.at(14)), ("on since the failure", self.at(9, 5), self.at(5)),
+                                     ("days before the failure", self.at(7), self.at(3))):
+            got = self.measure([[self.API, start, minutes]])
+            self.assertEqual((got["verdict"], got["firings"]), ("too_noisy", 1), name)
+            self.assertIn("Fires while nothing fails", got["reason"], name)
+
+    def test_always_on_is_not_usable_when_the_counter_rises_every_day(self):
+        rises = [[{"k8s_deployment_name": "payments-api"}, [10] * 13 + [400]]]
+        got = self.measure([[self.API, 0, self.at(14)]], rises)
+        self.assertEqual(got["verdict"], "too_noisy")
+        self.assertIn("Stays on too long", got["reason"])
+
+    def test_a_failure_that_lasts_may_fire_for_as_long(self):
+        rises = [[{"k8s_deployment_name": "payments-api"}, [0] * 8 + [300, 900, 200, 0, 0, 0]]]
+        # Two days and a half, and the hour its window needs to clear after midnight.
+        got = self.measure([[self.API, self.at(8, 13), self.at(2, 12) + 1]], rises)
+        self.assertEqual((got["verdict"], got["quiet_day_minutes"]), ("usable", 60))
+
+    def test_another_workloads_firing_is_not_this_ones(self):
+        got = self.measure([[self.WORKER, self.at(9, 5), 20]])
+        self.assertEqual(got["verdict"], "missed_worst_day")
+        # Both fire: usable, and each firing is told with its own counter's rise.
+        both = [[{"k8s_deployment_name": "payments-api"}, self.RISES], [{"k8s_deployment_name": "payments-worker"}, [0] * 5 + [70] + [0] * 8]]
+        got = self.measure([[self.WORKER, self.at(5, 5), 20], [self.API, self.at(9, 5), 20]], both)
+        self.assertEqual((got["verdict"], got["quiet_day_minutes"]), ("usable", 0))
+        self.assertIn('payments-worker"} (the counter rose by 70 there that day)', got["results"][0]["sentence"])
+
+    def test_a_rule_without_a_workload_label_is_judged_on_all_of_them(self):
+        for labels in ({"namespace": "payments"}, {}):
+            self.assertEqual(self.measure([[labels, self.at(9, 5), 20]])["verdict"], "usable", labels)
+        self.assertEqual(self.measure([[{"namespace": "shop"}, self.at(9, 5), 20]])["verdict"], "missed_worst_day")
+
+
 if __name__ == "__main__":
     unittest.main()
