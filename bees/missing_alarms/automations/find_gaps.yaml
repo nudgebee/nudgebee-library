@@ -1,39 +1,68 @@
-# Lists the failures one namespace's workloads report as metrics, with up to 14 days of numbers, so the
-# task agent can compare them with the alert rules that exist. No model in it: the same data gives
-# the same answer. Makes no change.
+# Lists the failures one namespace's workloads report as metrics, with up to 14 days of numbers, and
+# says of each whether an alert rule of the cluster uses it and is loaded. No model in it: the same
+# data gives the same answer. Makes no change.
 #
 # - A failure counter is a metric whose name says failure (failed, dropped, rejected, timeout, ...)
 #   and ends in _total or _count. The cluster's own families (kube, container, node, ...) are left
 #   out: generic rules cover them. A failure kept only in a label (status="error") is not found.
 # - Days are the 24-hour windows ending at the last full hour; days[0] is the oldest.
 # - history_days: how many of the 14 days the store holds application metrics of the namespace for
-#   (a store may keep 7, or have started to receive them lately), counted on its counters. Under 3, status is too_early and
-#   nothing is judged. days lists history_days values.
+#   (a store may keep 7, or have started to receive them lately), counted on its counters. Under 3,
+#   status is too_early and nothing is judged. days lists history_days values.
 # - Shapes: standing  rose on 6 of 7 days (12 of 14), highest day at most 3 times the median: an
 #                     alert on it would fire all the time;
 #           new       did not rise in the first half, with at least 6 days of history;
 #           bursts    any other.
-#   A counter that rose under 3 in all is only counted (minor).
-# - Counters with the same daily values (within 3%) on one workload are one entry (same_as names the others).
-# - no_app_metrics: Nudgebee receives none from the namespace, though a Deployment, StatefulSet or
-#   DaemonSet runs in it. Its workloads may still report them to a store it does not read.
-# - status no_history: the store holds no counter of the namespace, so nothing was judged. No gaps then
-#   does not mean there are none.
-# - checked and skipped: the namespace's own rows for the answer's fields of the same name.
-# - alerts: what was received on that workload in the 14 days; alerts_status not_matched means no
-#   alert names that workload at all, so an empty list says nothing.
+#   A counter that rose under 10 in all is only counted (minor).
+# - Counters with the same daily values (within 3%) on one workload are one entry (same_as names the
+#   others). A message broker's counter with the daily values (within 10%, on at least 2 days) of an
+#   application's is the same loss seen from the broker: it is named in the application's entry
+#   (broker_counts), not listed, and an alert rule on it counts as one on the entry.
+# - The workload is the first of the labels below that the counter has; without any, it is read from
+#   the pod's name (label pod_workload, which is not a label of the metric).
+# - made_of: the largest values of the counter's reason label (or a similar one) over the days.
+# - rules_status, from alerts.rules_for_metrics (rule objects joined with what the evaluator says it
+#   has loaded), asked for the entry's own series: a rule on another queue or workload of the namespace
+#   does not watch this one:
+#           watched          an alert rule that can match the entry's series uses the counter;
+#           not_loaded       such rules exist, and no evaluator has one loaded, so none can fire;
+#           skips_namespace  alert rules use it, and all are for other namespaces;
+#           unwatched        every rule was read and none covers it;
+#           not_known        none was found, and not every rule could be read (about.rules.missing says what).
 #
-# The answer is decide.data. Each entry's sentence is the gaps step's item with its key; a finding
-# copies it word for word with detail_from.
+# The answer is the decide step's, as one JSON text under answer:
+# - about: status, how many days there were, and what is known of the rules. status not_supported: the
+#   account's metrics store has no PromQL rules, so nothing can be compared; no_history: the store holds
+#   no counter of the namespace, so nothing was judged. no_app_metrics: Nudgebee receives none from the
+#   namespace, though a Deployment, StatefulSet or DaemonSet runs in it.
+# - copy: the namespace's own rows for the answer's checked and skipped.
+# - earlier: per open finding given, whether it stays, and why; one that does not stay has its row in
+#   copy.checked, but for those of a namespace that is not chosen any more. created: per created rule given, whether it is there and loaded.
+# - findings: the answer's findings, at most 10 (6 or 5 when 2 or 3 namespaces are chosen), each ready to
+#   copy: its fix, and in detail_from the key of its sentence in results.
+# - gaps: the failures behind them that are not_loaded, skips_namespace or unwatched, with their numbers;
+#   known says a gap goes on from an open finding. cut: the keys of gaps there was no room for.
+# - measure: the failures a rule is to be measured for in this run, at most 2 (1 with several namespaces
+#   chosen), each with the first rule to try.
+# - watched and not_known are lists of their own: neither is a gap, and the ones that are not known are
+#   one result of the namespace, key alert_rules.
+# - results: a sentence per finding, which a finding copies word for word with detail_from.
+# - alerts of a gap: what was received on that workload in the days; alerts_status not_matched means no
+#   alert names that workload at all, so an empty list says nothing.
 summary: List the failures a namespace's workloads report as metrics, with up to 14 days of numbers.
 slug: missing_alarms__find_gaps
 name: "Find failures a namespace reports"
-description: "Reads the failure counters the workloads of one namespace reported over up to 14 days, how much each rose per day, and the alerts received on the same workloads. Makes no change."
+description: "Reads the failure counters the workloads of one namespace reported over up to 14 days, how much each rose per day, the alert rules that use them, and the alerts received on the same workloads. Makes no change."
 version: 1.0.0
 definition:
   version: "v1"
   inputs:
     - { id: namespace, type: string, required: true, description: "One Kubernetes namespace" }
+    # No default: the model must give them, so no open finding is forgotten.
+    - { id: chosen, type: string, required: false, description: "The namespaces checked in this run, comma-separated" }
+    - { id: open, type: array, required: false, description: "Every entry of the plan's open list, of any namespace, whole and as it is there, each one JSON object as a string. [] when there is none" }
+    - { id: not_needed, type: array, required: false, description: "The target and check of every finding a person dismissed, as the run message lists them, each one JSON object as a string: {t, c}. No rule is measured for them. [] when there is none" }
+    - { id: created, type: array, required: false, description: "Every entry of the plan's created list, of any namespace, whole and as it is there, each one JSON object as a string. [] when there is none" }
   triggers:
     - type: manual
   tasks:
@@ -41,7 +70,7 @@ definition:
       type: data.transform
       params:
         scriptType: javascript
-        input: '{"ns": {{ Inputs.namespace | to_json }}}'
+        input: '{"ns": {{ Inputs.namespace | to_json }}, "open": {{ Inputs.open | default([]) | to_json }}, "created": {{ Inputs.created | default([]) | to_json }}, "not_needed": {{ Inputs.not_needed | default([]) | to_json }}, "chosen": {{ Inputs.chosen | default("") | to_json }}}'
         expression: |
           (function () {
             var ns = String(data.ns || "").trim();
@@ -59,7 +88,45 @@ definition:
                statefulsets: 'count(kube_statefulset_status_replicas_ready{namespace="' + ns + '"} > 0)',
                daemonsets: 'count(kube_daemonset_status_number_ready{namespace="' + ns + '"} > 0)' };
             for (var k = 0; k < 14; k++) now["h" + (k < 10 ? "0" : "") + k] = 'count({namespace="' + ns + '",__name__=~".+_(total|count)",__name__!~"' + own + '"}' + (k ? " offset " + k + "d" : "") + ")";
-            return { ns: ns, end_unix: end, end: iso(end), start: iso(end - 13 * 86400),
+            function space(t) { return String(t).split("/")[0]; }
+            // The plan's entries, this namespace's unless said otherwise, each once. The metric and workload of
+            // one are in its check and target; an entry of an older version may have them in its key (k). One
+            // that cannot be read is left out and counted: it must not stop the check of the namespace.
+            var unread = 0;
+            // The entries of one text: a model also gives several in one, with or without commas between.
+            function read(x) {
+              if (typeof x !== "string") return [x];
+              var ways = [x, "[" + x + "]", "[" + x.replace(/\}\s*\{/g, "},{") + "]"];
+              for (var i = 0; i < ways.length; i++) { try { return [].concat(JSON.parse(ways[i])); } catch (e) { continue; } }
+              return [null];
+            }
+            function entries(list, what, of) {
+              var out = [], seen = {};
+              try {
+                if (typeof list === "string") list = JSON.parse(list || "[]");
+                out = JSON.parse(JSON.stringify(list || []));
+                if (!Array.isArray(out)) throw 0;
+              } catch (e) { throw new Error(what + " must be a list of JSON objects, each as a string"); }
+              return out.reduce(function (all, x) { return all.concat(read(x)); }, []).filter(function (x) {
+                if (!x || !x.t || !(x.c || x.alert)) { if (!of) unread++; return false; }
+                var id = x.t + " " + (x.alert || x.c);
+                if (seen[id]) return false;
+                seen[id] = 1;
+                return of ? of(space(x.t)) : space(x.t) === ns;
+              }).slice(0, 60).map(function (x) {
+                var c = String(x.c || ""), kind = c.split(":")[0], k = String(x.k || ""), bar = k.lastIndexOf("|"), slash = x.t.indexOf("/");
+                return { t: x.t, c: c, kind: kind, alert: String(x.alert || ""), uses: String(x.m || ""), tried: String(x.tried || ""),
+                  rule: x.rule && x.rule.alert && x.rule.expr ? { alert: String(x.rule.alert), expr: String(x.rule.expr), "for": String(x.rule["for"] || "5m"), sev: String(x.rule.sev || "warning"), on: String(x.rule.on || "") } : null,
+                  metric: bar >= 0 ? k.slice(bar + 1) : c.slice(kind.length + 1),
+                  workload: bar >= 0 ? k.slice(0, bar) : slash >= 0 ? x.t.slice(slash + 1) : null };
+              });
+            }
+            var chosen = String(data.chosen || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 3);
+            var given = { open: entries(data.open, "open"), created: entries(data.created, "created"), not_needed: entries(data.not_needed, "not_needed") };
+            return { ns: ns, namespaces: Math.max(1, chosen.length), unread: unread, end_unix: end, end: iso(end), start: iso(end - 13 * 86400),
+              open: given.open, created: given.created, not_needed: given.not_needed.map(function (e) { return { t: e.t, c: e.c }; }),
+              // Open findings of a namespace nobody chooses any more: no run judges them.
+              left: chosen.length ? entries(data.open, "open", function (x) { return x !== ns && chosen.indexOf(x) < 0; }).map(function (e) { return { t: e.t, c: e.c }; }) : [],
               names: { names: "count by (__name__) (last_over_time(" + sel + "[1d]))" },
               now: now };
           })()
@@ -91,6 +158,7 @@ definition:
         scriptType: javascript
         input: >-
           {"ns": {{ Tasks.window.output.data.ns | to_json }},
+          "open": {{ Tasks.window.output.data.open | to_json }},
           "status": "{{ Tasks.names.status }}",
           "metrics": {% if Tasks.names.status == 'COMPLETED' and Tasks.names.output %}{{ Tasks.names.output.metrics | to_json }}{% else %}null{% endif %}}
         expression: |
@@ -99,9 +167,13 @@ definition:
             (data.metrics || []).forEach(function (q) {
               (q.payload || []).forEach(function (r) { var n = (r.metric || {}).__name__; if (n) seen[n] = 1; });
             });
-            var all = Object.keys(seen).sort(), names = all.slice(0, 40), queries = {};
+            // Those of open findings first: they are never left out for want of room.
+            var first = {};
+            (data.open || []).forEach(function (e) { first[e.metric] = 1; });
+            var all = Object.keys(seen).sort(function (a, b) { return (first[b] || 0) - (first[a] || 0) || (a < b ? -1 : 1); }), names = all.slice(0, 40), queries = {};
             names.forEach(function (n, i) {
-              queries["m" + (i < 10 ? "0" : "") + i] = "sum by (k8s_deployment_name, deployment, app, service_name, service, job) (increase(" + n + '{namespace="' + data.ns + '"}[1d]))';
+              // pod_workload is the pod's name without the ending its controller added.
+              queries["m" + (i < 10 ? "0" : "") + i] = "sum by (k8s_deployment_name, deployment, app, service_name, service, job, pod_workload) (label_replace(increase(" + n + '{namespace="' + data.ns + '"}[1d]), "pod_workload", "$1", "pod", "(.+?)((-[bcdfghjklmnpqrstvwxz2456789]{6,10})?-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+)"))';
             });
             // A step with no query fails: this one keeps an empty namespace a normal answer.
             queries.none = "vector(0)";
@@ -118,7 +190,8 @@ definition:
         end_time: "{{ Tasks.window.output.data.end }}"
         step_interval: 86400
       timeout: "6m"
-    - id: alerts
+    # Named so that decide is the first step of the answer: a long answer loses its middle.
+    - id: received
       type: events.group
       depends_on: [window]
       failure_policy: { action: continue }
@@ -136,9 +209,10 @@ definition:
         bucket: "day"
         limit: 200
       timeout: "2m"
-    - id: decide
+    # The counters as entries, what to ask about each one, and the open findings they go on from.
+    - id: rows
       type: data.transform
-      depends_on: [values, now, alerts]
+      depends_on: [values, now, received]
       params:
         scriptType: javascript
         input: >-
@@ -152,18 +226,24 @@ definition:
           "values_error": {{ Tasks['values'].error | default("") | to_json }},
           "values": {% if Tasks['values'].status == 'COMPLETED' and Tasks['values'].output %}{{ Tasks['values'].output.metrics | to_json }}{% else %}null{% endif %},
           "now": {% if Tasks.now.status == 'COMPLETED' and Tasks.now.output %}{{ Tasks.now.output.metrics | to_json }}{% else %}null{% endif %},
-          "alerts": {% if Tasks.alerts.status == 'COMPLETED' and Tasks.alerts.output %}{{ Tasks.alerts.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
+          "alerts_status": "{{ Tasks.received.status }}",
+          "alerts": {% if Tasks.received.status == 'COMPLETED' and Tasks.received.output %}{{ Tasks.received.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
         expression: |
           (function () {
-            var w = data.window, ns = w.ns;
+            var w = data.window, ns = w.ns, open = w.open || [], created = w.created || [];
+            open = open.map(function (e) { return { t: e.t, c: e.c, kind: e.kind, metric: e.metric, named: e.c.slice(e.kind.length + 1), workload: e.workload, rule: e.rule, tried: e.tried }; });
+            created = created.map(function (e) { return { t: e.t, alert: e.alert, metric: e.uses || e.metric }; });
             function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
             function day(i) { return new Date((w.end_unix - (H - 1 - i) * 86400) * 1000).toISOString().slice(5, 10); }
             // The namespace's row for the answer when its gaps could not be judged.
             function skip(reason) { return [{ target: ns, check: "find_gaps", reason: reason }]; }
-            function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+            // A failed step's error, without the engine's own words around it.
+            function plain(e) { return String(e || "").replace(/activity error \([^)]*\): /g, "").replace(/ \(type: [^)]*\)/g, "").replace(/^[a-z_]+\.[a-z_]+: /, "").slice(0, 200); }
+            // A step with no query fails.
+            var NONE = { none: "vector(0)" };
             if (data.names_status !== "COMPLETED" || data.values_status !== "COMPLETED" || data.now_status !== "COMPLETED") {
-              var refused = "the metrics store refused the queries: " + String(data.names_error || data.values_error || data.now_error).slice(0, 200);
-              return { status: "query_refused", namespace: ns, gaps: [], results: [], reason: refused, checked: [], skipped: skip(refused) };
+              var refused = "the metrics store refused the queries: " + plain(data.names_error || data.values_error || data.now_error);
+              return { status: "query_refused", namespace: ns, failures: [], series: [], open: open, created: created, results: [], reason: refused, checked: [], skipped: skip(refused), queries: NONE };
             }
             function one(key) {
               var v = null;
@@ -184,16 +264,16 @@ definition:
               var why = none ? "Nudgebee receives no application metrics from " + ns
                 : received_now ? "Nudgebee receives metrics of " + ns + " but no counter, so there is nothing to judge by day"
                 : "no Deployment, StatefulSet or DaemonSet runs in " + ns + " now, and Nudgebee has no application metrics of it";
-              return { status: "no_history", namespace: ns, history_days: 0, running_workloads: running, no_app_metrics: none, gaps: [], minor: 0, cut: [], names_not_read: [],
+              return { status: "no_history", namespace: ns, history_days: 0, running_workloads: running, no_app_metrics: none, failures: [], series: [], open: open, created: created, minor: 0, names_not_read: [], queries: NONE,
                 reason: why, checked: ARRIVES, skipped: skip(why),
                 results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running workload" + (running > 1 ? "s" : "") + ", the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures." }] : [] };
             }
             if (H < 3) {
               var early = "Nudgebee has application metrics of " + ns + " for " + H + " day" + (H > 1 ? "s" : "") + " only; gaps are judged from 3 days on";
-              return { status: "too_early", namespace: ns, history_days: H, no_app_metrics: false, gaps: [], results: [], reason: early, checked: ARRIVES, skipped: skip(early) };
+              return { status: "too_early", namespace: ns, history_days: H, no_app_metrics: false, failures: [], series: [], open: open, created: created, results: [], reason: early, checked: ARRIVES, skipped: skip(early), queries: NONE };
             }
             // Per workload: the first label present names it.
-            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rows = {};
+            var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job", "pod_workload"], rows = {};
             (data.values || []).forEach(function (q) {
               if (q.query_key === "none") return;
               var name = data.pick.names[Number(String(q.query_key).slice(1))];
@@ -220,15 +300,15 @@ definition:
               r.days = r.days.slice(14 - H).map(function (v) { return Math.round(v); });
               r.total = r.days.reduce(function (a, b) { return a + b; }, 0);
               if (r.total < 1) return;
-              if (r.total < 3) { minor++; return; }
+              if (r.total < 10) { minor++; return; }
               // The same failure counted twice: every day adds up to within 3% of the other's.
               var twin = (same[r.workload] || []).filter(function (o) {
                 var diff = 0;
                 o.days.forEach(function (v, i) { diff += Math.abs(v - r.days[i]); });
                 return diff <= 0.03 * Math.max(o.total, r.total);
               })[0];
-              if (twin) { twin.same_as.push(r.metric); return; }
-              (same[r.workload] = same[r.workload] || []).push(r); r.same_as = [];
+              if (twin) { twin.same_as.push(r.metric); twin.names.push(r); return; }
+              (same[r.workload] = same[r.workload] || []).push(r); r.same_as = []; r.names = [r];
               var up = r.days.filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
               var median = up.length % 2 ? up[(up.length - 1) / 2] : (up[up.length / 2 - 1] + up[up.length / 2]) / 2;
               r.highest = Math.max.apply(null, r.days);
@@ -237,47 +317,374 @@ definition:
               r.days_up = up.length;
               r.shape = up.length >= Math.ceil(0.85 * H) && r.highest <= 3 * median ? "standing"
                 : H >= 6 && r.days.slice(0, Math.floor(H / 2)).every(function (v) { return v === 0; }) ? "new" : "bursts";
-              r.alerts_status = data.alerts === null ? "not_read" : known[r.workload] ? "matched" : "not_matched";
+              r.alerts_status = data.alerts_status !== "COMPLETED" ? "not_read" : known[r.workload] ? "matched" : "not_matched";
               r.alerts = (received[r.workload] || []).slice(0, 8);
               r.key = r.workload + "|" + r.metric;
               list.push(r);
             });
-            var ORDER = ["new", "bursts", "standing"], QUOTA = { "new": 8, bursts: 8, standing: 4 }, gaps = [], cut = [];
-            ORDER.forEach(function (s) {
-              var of = list.filter(function (r) { return r.shape === s; }).sort(function (a, b) { return b.total - a.total || (a.key < b.key ? -1 : 1); });
-              gaps = gaps.concat(of.slice(0, QUOTA[s]));
-              of.slice(QUOTA[s]).forEach(function (r) { cut.push(r.key); });
+            // The same loss seen from the message broker: named with the application's counter.
+            var BROKER = /^(rabbitmq|kafka|nats|activemq|pulsar|sqs|mosquitto|emqx)_/;
+            list = list.filter(function (b) {
+              if (!BROKER.test(b.metric) || b.total < 50) return true;
+              var app = list.filter(function (o) {
+                var diff = 0, days = 0;
+                o.days.forEach(function (v, i) { diff += Math.abs(v - b.days[i]); if (v > 0 && b.days[i] > 0) days++; });
+                // One day alike is chance.
+                return !BROKER.test(o.metric) && days >= 2 && diff <= 0.1 * Math.max(o.total, b.total);
+              })[0];
+              if (!app) return true;
+              (app.broker = app.broker || []).push(b);
+              return false;
             });
-            gaps.forEach(function (r) {
-              var who = ns + "/" + (r.workload || "(no workload label)");
-              r.sentence = "`" + r.metric + "` on " + who + " rose by " + num(r.total) + " in the last " + H + " days, on " + r.days_up + " of " + H + " days; " +
-                (r.shape === "standing" ? "about " + num(r.median) + " every day" : "highest " + num(r.highest) + " on " + r.highest_day) + ". " +
-                (r.alerts_status === "not_read" ? "The alerts received on it could not be read."
-                  : r.alerts_status === "not_matched" ? "No alert received in that time names this workload."
-                  : "Alerts received on this workload in that time: " + r.alerts.map(function (a) { return a.alert + " (" + a.events + ")"; }).join(", ") + ".");
+            // The failure each open finding is about: by its metric, or by another name it has now. A finding on
+            // the namespace alone is of a counter without a workload label, or was when it was opened.
+            function named(r, metric) { return r.names.some(function (n) { return n.metric === metric; }); }
+            open.forEach(function (e) {
+              if (!e.metric) return;
+              [function (r) { return r.workload === e.workload && r.metric === e.metric; },
+               function (r) { return r.workload === e.workload && named(r, e.metric); },
+               function (r) { return (r.broker || []).some(function (b) { return (b.workload === e.workload || r.workload === e.workload) && named(b, e.metric); }); },
+               function (r) { return e.workload === null && !r.workload && named(r, e.metric); },
+               function (r) { return e.workload === null && named(r, e.metric); }].some(function (is) {
+                var r = list.filter(is)[0];
+                if (r) { e.entry = r.key; r.open = true; }
+                return r;
+              });
             });
-            var res = gaps.map(function (r) { return { key: r.key, sentence: r.sentence }; });
+            // Those of open findings first, then as many of each shape as there is room for.
+            var ORDER = ["new", "bursts", "standing"], left = { "new": 8, bursts: 8, standing: 4 };
+            list.sort(function (a, b) { return (b.open ? 1 : 0) - (a.open ? 1 : 0) || ORDER.indexOf(a.shape) - ORDER.indexOf(b.shape) || b.total - a.total || (a.key < b.key ? -1 : 1); });
+            list.forEach(function (r) { r.listed = !!r.open || left[r.shape]-- > 0; });
+            list = list.filter(function (r) { return r.listed; }).concat(list.filter(function (r) { return !r.listed; }));
+            // What to ask of the rules, as series: a rule on other series of the namespace is no answer.
+            var series = [], asked = {};
+            function ask(metric, labels) {
+              var id = metric + JSON.stringify(labels);
+              if (!(id in asked)) asked[id] = series.length < 100 ? series.push({ metric: metric, labels: labels }) - 1 : -1;
+              return asked[id];
+            }
+            function asks(r) {
+              var out = [];
+              r.names.forEach(function (n) {
+                var l = {};
+                // The name of its pod is not known, only how a Deployment, DaemonSet or StatefulSet names one.
+                if (n.label === "pod_workload") ["-5d4f6b7c8d-x2b4c", "-x2b4c", "-0"].forEach(function (end) { out.push(ask(n.metric, { pod: n.workload + end })); });
+                else { if (n.label) l[n.label] = n.workload; out.push(ask(n.metric, l)); }
+              });
+              return out;
+            }
+            // A rule that is not loaded is still not loaded when its counter is quiet.
+            // The rule may use another name of the failure than the one it was found under.
+            function askAll(names) { return names.filter(function (n, i) { return n && names.indexOf(n) === i; }).map(function (n) { return ask(n, {}); }); }
+            open.forEach(function (e) { e.asks = !e.entry && e.kind === "not_loaded" ? askAll([e.metric, e.named]) : []; });
+            created.forEach(function (e) {
+              e.asks = askAll(list.filter(function (r) { return e.metric && named(r, e.metric); }).reduce(function (all, r) { return all.concat(r.names.map(function (n) { return n.metric; })); }, [e.metric]));
+            });
+            list.forEach(function (r) {
+              r.asks = asks(r); r.broker_asks = [];
+              (r.broker || []).forEach(function (b) { r.broker_asks = r.broker_asks.concat(asks(b)); });
+              r.broker_counts = (r.broker || []).map(function (b) { return b.metric + " on " + (b.workload || ns); });
+            });
+            // The start of a rule on one entry, and what it is made of.
+            var queries = { none: "vector(0)" }, SUFFIX = "(([bcdfghjklmnpqrstvwxz2456789]{6,10}-)?[bcdfghjklmnpqrstvwxz2456789]{5}|[0-9]+)";
+            list.forEach(function (r, i) {
+              var w = String(r.workload).replace(/[\\"]/g, "\\$&"), by = "namespace", match = 'namespace="' + ns + '"';
+              if (r.label === "pod_workload") match += ',pod=~"' + w.replace(/[.]/g, "[.]") + "-" + SUFFIX + '"';
+              else if (r.label) { match += "," + r.label + '="' + w + '"'; by += ", " + r.label; }
+              r.rule_expr = "sum by (" + by + ") (increase(" + r.metric + "{" + match + "}[WINDOW])) > N";
+              // Without a label to tell its series by, the parts would be other workloads' too.
+              if (r.listed && r.label) queries["g" + i] = "topk(4, sum by (reason, error_type, error_code, cause, type, code, status, status_code, outcome, result, exception) (increase(" + r.metric + "{" + match + "}[" + H + "d])))";
+              delete r.names; delete r.broker; delete r.open;
+            });
             return { status: "ok", namespace: ns, history_days: H, running_workloads: running, no_app_metrics: false,
                      checked: ARRIVES.concat([{ target: ns, check: "find_gaps" }]), skipped: [],
-                     gaps: gaps, minor: minor, cut: cut, names_not_read: data.pick.not_read, results: res };
+                     failures: list, open: open, created: created, series: series, minor: minor, names_not_read: data.pick.not_read || [], results: [], queries: queries };
           })()
       timeout: "30s"
-    # detail_from reads a list item from a step's output: one item per gap, keyed by its key.
-    - id: gaps
-      type: core.foreach
-      depends_on: [decide]
+    # The alert rules that use these counters. Without counters it still says how the rules are set up.
+    - id: rules
+      type: alerts.rules_for_metrics
+      depends_on: [rows]
+      failure_policy: { action: continue }
       params:
-        items: "{{ Tasks.decide.output.data.results }}"
-        item: "r"
-        tasks:
-          - id: keep
-            type: core.print
-            params:
-              message: "{{ LoopItem.r.key }}"
-        output:
-          key: "{{ LoopItem.r.key }}"
-          sentence: "{{ LoopItem.r.sentence }}"
-      timeout: "2m"
-  # No output on purpose: the run's result is then every step's output by step id, where
-  # detail_from finds the gaps step's sentences.
-  timeout: "20m"
+        namespace: "{{ Tasks.window.output.data.ns }}"
+        series: "{{ Tasks.rows.output.data.series }}"
+      timeout: "4m"
+    - id: parts
+      type: observability.metrics
+      depends_on: [rows]
+      failure_policy: { action: continue }
+      params:
+        queries: "{{ Tasks.rows.output.data.queries }}"
+        start_time: "{{ Tasks.window.output.data.start }}"
+        end_time: "{{ Tasks.window.output.data.end }}"
+        instant: true
+      timeout: "4m"
+    - id: decide
+      type: data.transform
+      depends_on: [rows, parts, rules]
+      params:
+        scriptType: javascript
+        input: >-
+          {"rows": {{ Tasks.rows.output.data | to_json }},
+          "not_needed": {{ Tasks.window.output.data.not_needed | to_json }},
+          "left": {{ Tasks.window.output.data.left | to_json }},
+          "namespaces": {{ Tasks.window.output.data.namespaces | to_json }},
+          "unread": {{ Tasks.window.output.data.unread | to_json }},
+          "parts": {% if Tasks.parts.status == 'COMPLETED' and Tasks.parts.output %}{{ Tasks.parts.output.metrics | to_json }}{% else %}null{% endif %},
+          "rules_error": {{ Tasks.rules.error | default("") | to_json }},
+          "rules": {% if Tasks.rules.status == 'COMPLETED' and Tasks.rules.output %}{{ Tasks.rules.output | to_json }}{% else %}null{% endif %}}
+        expression: |
+          (function () {
+            // A copy: what is pushed onto a list of the step's input itself is lost.
+            var a = JSON.parse(JSON.stringify(data.rows)), ns = a.namespace, H = a.history_days, read = data.rules || {}, setup = read.setup || {};
+            // An empty list of an earlier step arrives as null.
+            function lists(o, keys) { keys.forEach(function (k) { o[k] = o[k] || []; }); }
+            lists(a, ["failures", "results", "checked", "skipped", "open", "created", "names_not_read"]);
+            a.failures.forEach(function (r) { lists(r, ["same_as", "alerts", "asks", "broker_asks", "broker_counts"]); });
+            a.open.concat(a.created).forEach(function (e) { lists(e, ["asks"]); });
+            function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+            // A failed step's error, without the engine's own words around it.
+            function plain(e) { return String(e || "").replace(/activity error \([^)]*\): /g, "").replace(/ \(type: [^)]*\)/g, "").replace(/^[a-z_]+\.[a-z_]+: /, "").slice(0, 200); }
+            var missing = data.rules ? (read.missing || []) : ["The alert rules could not be read: " + plain(data.rules_error)];
+            var about = { status: a.status, reason: a.reason || "", namespace: ns, history_days: H || 0, running_workloads: a.running_workloads || 0,
+              no_app_metrics: !!a.no_app_metrics, minor: a.minor || 0, plan_entries_not_read: data.unread || 0,
+              rules: { complete: !!read.complete, missing: missing, notes: read.notes || [], setup: setup.kind || "",
+                       can_create_rule: !!setup.can_create_rule, cannot_create_cause: setup.cannot_create_cause || (data.rules ? "" : missing[0]) },
+              not_looked_at: "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at." };
+            // A model reads the keys by name, and only the start of a long answer: what every run needs comes
+            // before gaps, and each gap is kept short.
+            var out = { about: about, copy: { checked: a.checked, skipped: a.skipped }, created: [], cut: [], earlier: [],
+              findings: [], gaps: [], measure: [], names_not_read: a.names_not_read, not_known: [], results: a.results, watched: [] };
+            if (setup.kind === "not_supported") {
+              about.status = "not_supported"; about.reason = setup.reason; about.no_app_metrics = false;
+              out.results = []; out.copy.checked = []; out.copy.skipped = [{ target: ns, check: "find_gaps", reason: setup.reason }];
+              a.failures = [];
+            }
+            var judged = about.status === "ok";
+
+            // The best of the series' answers: a rule on the same failure under another name covers it.
+            var RANK = { used: 4, not_loaded: 3, not_known: 2, unused: 1 };
+            function judge(asks) {
+              var j = { status: "", use: [], here: [], elsewhere: [] };
+              asks.forEach(function (id) {
+                var m = (read.metrics || [])[id] || { status: "not_known" }, rules = m.rules || [];
+                if (!j.status || RANK[m.status] > RANK[j.status]) { j.status = m.status; j.metric = m.metric; j.use = rules.filter(function (x) { return x.covers_series; }); }
+                rules.forEach(function (x) { if (!x.covers_series) (x.covers_namespace ? j.here : j.elsewhere).push(x); });
+              });
+              return j;
+            }
+            function short(text, most) { text = String(text || ""); return text.length > most ? text.slice(0, most) + "…" : text; }
+            function where(r) { return r.alert + " in " + r.kind + " " + (r.namespace ? r.namespace + "/" : "") + r.name; }
+            function loaded(rules) { return rules.some(function (x) { return x.loaded === "yes"; }); }
+            function unseen(r) { return "whether it is loaded cannot be told" + (r.loaded_reason ? ": " + short(r.loaded_reason, 200) : ""); }
+            function dead(r) { return "is not loaded, so it cannot fire: " + short(r.loaded_reason, 200); }
+
+            if (judged) {
+              if (about.rules.complete) out.copy.checked.push({ target: ns, check: "alert_rules" });
+              else out.copy.skipped.push({ target: ns, check: "alert_rules", reason: missing.join(" ") });
+            }
+            var made = {}, byKey = {}, spare = 30;
+            (data.parts || []).forEach(function (q) { made[q.query_key] = q.payload || []; });
+            a.failures.forEach(function (r, i) {
+              byKey[r.key] = r;
+              var own = judge(r.asks), broker = judge(r.broker_asks), j = RANK[broker.status] > RANK[own.status] ? broker : own, use = j.use, near = own.here[0];
+              r.rules_status = { used: "watched", not_loaded: "not_loaded", not_known: "not_known", unused: "unwatched" }[j.status] || "not_known";
+              if (r.rules_status === "unwatched" && !near && own.elsewhere.length) { r.rules_status = "skips_namespace"; use = own.elsewhere; }
+              r.loaded = loaded(use);
+              // The rule that decided it; an unwatched failure has at most one for other series.
+              var x = r.rules_status === "unwatched" ? near : use[0];
+              r.rule = x ? { alert: x.alert, kind: x.kind, object: (x.namespace ? x.namespace + "/" : "") + x.name, group: x.group, expr: short(x.expr, 300),
+                             selector: short(x.selector, 160), via: x.via || "", loaded: x.loaded, loaded_reason: short(x.loaded_reason, 200) } : null;
+              r.kind = r.rules_status === "unwatched" && r.shape === "standing" ? "standing" : r.rules_status;
+              r.target = r.workload ? ns + "/" + r.workload : ns;
+              // A rule that is not loaded is named by the metric it uses: on a day without the failure that
+              // is all there is to find it by.
+              r.check = r.kind + ":" + (r.kind === "not_loaded" && j.metric ? j.metric : r.metric);
+              // Rows for a finding that is not in the plan any more, under any name it may have.
+              if (r.rules_status === "watched") [r.metric].concat(r.same_as).forEach(function (m) {
+                [r.shape === "standing" ? "standing:" : "unwatched:"].concat(r.loaded ? ["not_loaded:"] : []).forEach(function (c) { if (spare-- > 0) out.copy.checked.push({ target: r.target, check: c + m }); });
+              });
+              r.made_of = (made["g" + i] || []).map(function (x) {
+                var l = x.metric || {}, v = x.values || [];
+                return { labels: Object.keys(l).filter(function (k) { return l[k]; }).sort().map(function (k) { return k + "=" + l[k]; }).join(", "), count: Math.round(Number(v[v.length - 1]) || 0) };
+              }).filter(function (x) { return x.labels && x.count > 0; }).sort(function (x, y) { return y.count - x.count; }).slice(0, 3);
+              var u = use[0];
+              r.sentence = "`" + r.metric + "` on " + ns + "/" + (r.workload || "(no workload label)") + " rose by " + num(r.total) + " in the last " + H + " days, on " + r.days_up + " of " + H + " days; " +
+                (r.shape === "standing" ? "about " + num(r.median) + " every day" : "highest " + num(r.highest) + " on " + r.highest_day) + ". " +
+                (r.made_of.length ? "Largest parts: " + r.made_of.map(function (x) { return x.labels + " (" + num(x.count) + ")"; }).join("; ") + ". " : "") +
+                (r.broker_counts.length ? "The message broker counts the same loss as " + r.broker_counts.join(", ") + ". " : "") +
+                { unwatched: near ? "No alert rule of the cluster covers it: " + where(near) + " uses the metric only for other series, " + short(near.selector, 160) + "." : "No alert rule of the cluster uses it.",
+                  not_known: "No alert rule that covers it was found, but not every rule could be read.",
+                  watched: u ? "Alert rule " + where(u) + " covers it" + (r.loaded ? "" : "; " + unseen(u)) + "." : "",
+                  not_loaded: u ? "Alert rule " + where(u) + " is for it and " + dead(u) + "." : "",
+                  skips_namespace: u ? "Alert rule " + where(u) + " uses it only for other namespaces: " + short(u.selector, 160) + "." : "" }[r.rules_status] + " " +
+                (r.alerts_status === "not_read" ? "The alerts received on it could not be read."
+                  : r.alerts_status === "not_matched" ? "No alert received in that time names this workload."
+                  : "Alerts received on this workload in that time: " + r.alerts.map(function (x) { return x.alert + " (" + x.events + ")"; }).join(", ") + ".");
+            });
+
+            // Whether each open finding stays. unwatched and standing are one kind: the failure's shape may
+            // change from day to day, and its finding goes on.
+            var said = {};
+            function on(r) { return r.metric + (r.workload ? " on " + r.workload : ""); }
+            // One row per finding, as it goes into the answer: an agent that has to write each one itself
+            // leaves some out.
+            function found(target, check, key, severity, title, fix, r) {
+              // next is ticket for all: a person has to change something, and there is no change to review. detail
+              // is what is left when the platform can't copy the sentence, as after a mistyped id.
+              var row = { target: target, check: check, severity: severity, next: "ticket", title: title, fix: fix,
+                detail: title + "." + (r ? " It rose by " + num(r.total) + " in the last " + H + " days, on " + r.days_up + " of them." : ""),
+                detail_from: { key: key, key_field: "key", field: "sentence" } };
+              if (r) { row.value = r.total; row.unit = "failures"; }
+              out.findings.push(row);
+              return row;
+            }
+            var READ_FIX = "Fix what kept Nudgebee from reading every rule: " + short(missing.join(" "), 400);
+            var SEE_FIX = "Check on the rule evaluator's own page whether the rule is loaded.";
+            function loadFix(kind, object) {
+              return "Change what the rule evaluator selects, or give " + kind + " " + object + " the label or namespace it loads from. A person does this; Nudgebee changes neither.";
+            }
+            function say(r) { if (!said[r.key]) { said[r.key] = 1; out.results.push({ key: r.key, sentence: r.sentence }); } }
+            function family(kind) { return kind === "standing" ? "unwatched" : kind; }
+            // One opened under the name the failure is listed by goes on before one with another name of it.
+            function own(e) { return e.entry === (e.workload || "") + "|" + e.metric ? 1 : 0; }
+            a.open.slice().sort(function (x, y) { return own(y) - own(x); }).forEach(function (e) {
+              function stays(why) {
+                e.answer = { t: e.t, c: e.c, stays: true, why: why };
+                // Listed as not looked at, the platform keeps the finding as it was.
+                if (why === "not_judged") out.copy.skipped.push({ target: e.t, check: e.c, reason: about.reason || "Not looked at in this run" });
+              }
+              function closes(outcome) { e.answer = { t: e.t, c: e.c, stays: false, outcome: outcome }; out.copy.checked.push({ target: e.t, check: e.c }); }
+              var r = byKey[e.entry];
+              if (e.kind === "no_app_metrics") {
+                if (about.no_app_metrics) return stays("gap");
+                return out.copy.checked.some(function (x) { return x.check === "no_app_metrics"; }) ? closes("gone") : stays("not_judged");
+              }
+              if (!judged) return stays("not_judged");
+              if (e.kind === "alert_rules") {
+                if (a.failures.some(function (x) { return x.rules_status === "not_known"; })) return stays("gap");
+                // Still true, with no failure to name for it now: its row in copy.skipped keeps it.
+                if (!about.rules.complete) { e.answer = { t: e.t, c: e.c, stays: true, why: "not_judged" }; return; }
+                return closes("gone");
+              }
+              if (!r) {
+                var j = judge(e.asks), u = j.use[0], uses = j.metric || e.metric;
+                if (e.kind !== "not_loaded" || !e.asks.length || j.status === "unused") return closes("gone");
+                if (j.status === "used" && loaded(j.use)) return closes("watched");
+                out.results.push({ key: e.t + " " + e.c, sentence: (u ? "Alert rule " + where(u) + " is for `" + uses + "` and " + (j.status === "not_loaded" ? dead(u) : unseen(u)) + "."
+                  : "Whether the alert rule for `" + e.metric + "` is loaded now is not known: not every rule could be read.") + " The counter hardly rose in the last " + H + " days." });
+                found(e.t, e.c, e.t + " " + e.c, "warning", j.status === "not_loaded" && u ? "Alert rule " + u.alert + " is not loaded, so it cannot fire" : "Whether the alert rule for " + e.metric + " is loaded is not known now",
+                  j.status === "not_loaded" && u ? loadFix(u.kind, (u.namespace ? u.namespace + "/" : "") + u.name) : u ? SEE_FIX : READ_FIX);
+                return stays("quiet");
+              }
+              if (r.rules_status === "watched" && (e.kind !== "not_loaded" || r.loaded)) return closes("watched");
+              if (r.rules_status === "watched" || r.rules_status === "not_known") {
+                say(r);
+                found(e.t, e.c, r.key, "warning", r.rules_status === "watched" ? "Whether alert rule " + r.rule.alert + " is loaded is not known now" : "Not every alert rule could be read, so whether one covers " + on(r) + " is not known now", r.rules_status === "watched" ? SEE_FIX : READ_FIX, r);
+                return stays("not_known");
+              }
+              r.kept = true;
+              // Another kind of gap is another finding, and one failure is one finding.
+              if (r.known || family(e.kind) !== family(r.kind)) return closes("gone");
+              r.known = true; r.target = e.t; r.check = e.c; r.measured = e.rule; r.tried = e.tried || "";
+              stays("gap");
+            });
+            out.earlier = a.open.map(function (e) { return e.answer; }).concat((data.left || []).map(function (e) {
+              // Not said to be checked: should chosen be wrong, its finding is still there. The platform ends one
+              // that no check names any more.
+              return { t: e.t, c: e.c, stays: false, outcome: "not_chosen" };
+            }));
+            // A person said it needs no work. It is still reported: the platform keeps their decision, and until
+            // when. Only no rule is measured for it.
+            function no(r) {
+              return (data.not_needed || []).some(function (e) { return e.t === r.target && [r.metric].concat(r.same_as).indexOf(e.c.replace(/^(standing|unwatched):/, "")) >= 0; });
+            }
+            out.created = a.created.filter(function (e) { return e.alert; }).map(function (e) {
+              var there = [], more = !judged || !about.rules.complete;
+              e.asks.forEach(function (id) {
+                var m = (read.metrics || [])[id], rules = (m || {}).rules || [];
+                more = more || !m || m.rule_count > rules.length;
+                there = there.concat(rules.filter(function (x) { return x.alert === e.alert; }));
+              });
+              var best = there.filter(function (x) { return x.loaded === "yes"; })[0] || there[0], found = best ? "yes" : more || !e.asks.length ? "not_known" : "no";
+              // A rule someone removed has nothing left to say.
+              if (found === "no") out.copy.checked.push({ target: e.t, check: "created:" + e.alert });
+              return { t: e.t, alert: e.alert, found: found, loaded: best ? best.loaded : found === "no" ? "no" : "not_known", loaded_reason: best ? best.loaded_reason || "" : "" };
+            });
+
+            var unjudged = a.failures.filter(function (r) { return r.rules_status === "not_known"; }), gaps = [];
+            a.failures.forEach(function (r) {
+              if (r.rules_status === "watched") {
+                out.watched.push({ target: r.target, metric: r.metric, same_as: r.same_as, key: r.key,
+                  rule: { alert: r.rule.alert, kind: r.rule.kind, object: r.rule.object, loaded: r.rule.loaded, loaded_reason: r.rule.loaded_reason } });
+              } else if (r.rules_status === "not_known") out.not_known.push({ target: r.target, metric: r.metric, same_as: r.same_as, key: r.key });
+              else gaps.push(r);
+            });
+            // The namespace's findings, 10, or 6 or 5 when 2 or 3 namespaces are checked: those that go on,
+            // then some of each class, then what there is room for. The rest is only named in cut.
+            var CLASS = ["not_loaded", "new", "bursts", "standing", "skips_namespace"], MOST = [10, 6, 5][(data.namespaces || 1) - 1] || 5,
+              SHARE = MOST === 10 ? [2, 3, 3, 1, 1] : [1, 1, 1, 1, 0];
+            function kind(r) { return r.rules_status === "unwatched" ? r.shape : r.rules_status; }
+            var room = MOST - out.findings.length - (about.no_app_metrics ? 1 : 0) - (unjudged.length ? 1 : 0) - gaps.filter(function (r) { return r.kept; }).length;
+            gaps.sort(function (x, y) { return CLASS.indexOf(kind(x)) - CLASS.indexOf(kind(y)) || y.total - x.total || (x.key < y.key ? -1 : 1); });
+            [SHARE, [10, 10, 10, 10, 10]].forEach(function (share) {
+              var left = share.slice();
+              gaps.forEach(function (r) { if (!r.kept && room > 0 && left[CLASS.indexOf(kind(r))]-- > 0) { r.kept = true; room--; } });
+            });
+            gaps.forEach(function (r) {
+              if (!r.kept) { out.cut.push(r.key); return; }
+              say(r);
+              var rule = r.rule ? r.rule.alert : "";
+              var row = found(r.target, r.check, r.key, "warning", {
+                not_loaded: "Alert rule " + rule + " is not loaded, so it cannot fire",
+                skips_namespace: "Alert rule " + rule + " leaves out " + ns,
+                standing: on(r) + " rises every day, and no alert rule covers it" }[kind(r)] || "No alert rule covers " + on(r), {
+                not_loaded: r.rule ? loadFix(r.rule.kind, r.rule.object) : "",
+                skips_namespace: r.rule ? "Add " + ns + " to the rule's selector in " + r.rule.kind + " " + r.rule.object + ". A person changes it there." : "",
+                standing: "Fix the cause, or mark this Not needed if it is expected. An alert would fire all the time." }[kind(r)] ||
+                "Look at what " + (r.workload || ns) + " logged on " + r.highest_day + ", the day it rose most.", r);
+              if (r.kind === "unwatched") {
+                var fix = about.rules.can_create_rule ? "In chat: create " + r.target + " " + r.check
+                  : short(about.rules.cannot_create_cause, 300) + " Add this rule by hand where your alert rules are kept.", m = r.measured;
+                if (m) {
+                  row.fix = fix;
+                  row.fix_code = "- alert: " + m.alert + "\n  expr: |-\n    " + m.expr.replace(/\n/g, "\n    ") + "\n  for: " + m["for"] + "\n  labels:\n    severity: " + m.sev;
+                  row.evidence = [{ claim: "Alert rule " + m.alert + " was measured for this workload and found usable", source: "measure_rule" + (m.on ? " on " + m.on : "") }];
+                } else row.fix_with_rule = fix;
+              }
+              // What a rule is written from.
+              var gap = { target: r.target, check: r.check, known: !!r.known, key: r.key, metric: r.metric, workload: r.workload, rules_status: r.rules_status, shape: r.shape,
+                total: r.total, highest: r.highest, days: r.days, same_as: r.same_as, broker_counts: r.broker_counts, made_of: r.made_of,
+                alerts_status: r.alerts_status, alerts: r.alerts.slice(0, 3), rule: r.rule };
+              if (r.kind === "unwatched") gap.rule_expr = r.rule_expr;
+              out.gaps.push(gap);
+            });
+            // The failures a rule is measured for in this run, with the first body to try: those never
+            // tried first, then new ones and the largest. A day's highest is far over what a rule's window
+            // reaches, so a tenth of it is where to start.
+            out.measure = gaps.filter(function (r) { return r.kept && r.kind === "unwatched" && !r.measured && r.workload && !no(r); })
+              .sort(function (x, y) { return (x.tried || "") < (y.tried || "") ? -1 : (x.tried || "") > (y.tried || "") ? 1 : CLASS.indexOf(kind(x)) - CLASS.indexOf(kind(y)) || y.total - x.total; })
+              .slice(0, data.namespaces > 1 ? 1 : 2).map(function (r) {
+                return { finding: r.target + " " + r.check, namespace: ns, metric: r.metric, workload: r.workload, "for": "5m", severity: "warning",
+                  expr: r.rule_expr.replace("[WINDOW]", "[15m]").replace(/N$/, String(Math.max(1, Math.round(r.highest / 10)))) };
+              });
+            // One entry for all the failures that could not be judged, so none reads as watched.
+            if (unjudged.length) {
+              out.results.push({ key: "alert_rules", sentence: "Not every alert rule could be read, so it is not known whether one watches " +
+                (unjudged.length > 1 ? "these " + unjudged.length + " failures" : "this failure") + " of " + ns + ": " +
+                unjudged.slice(0, 5).map(function (r) { return "`" + r.metric + "` on " + (r.workload || "(no workload label)") + " (" + num(r.total) + " in " + H + " days)"; }).join(", ") +
+                (unjudged.length > 5 ? ", …" : "") + ". " + missing.join(" ") });
+              found(ns, "alert_rules", "alert_rules", "info", "Not every alert rule of the cluster could be read", READ_FIX);
+            }
+            if (about.no_app_metrics) found(ns, "no_app_metrics", "no_app_metrics", "info", "Nudgebee receives no application metrics from " + ns,
+              "Send the metrics of its workloads to the Nudgebee agent over OTLP, or connect the metrics store that has them.");
+            about.findings = out.findings.length;
+            return out;
+          })()
+      timeout: "30s"
+  # One text. Without it a run answers with every step's output, four to eight times as much to read.
+  # detail_from reads the sentences from the decide step itself, under data.results.
+  output:
+    answer: "{{ Tasks.decide.output.data | to_json }}"
+  timeout: "25m"

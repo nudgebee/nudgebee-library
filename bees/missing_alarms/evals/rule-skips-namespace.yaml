@@ -1,4 +1,4 @@
-name: "An alert whose every copy leaves the namespace out is listed with the changed expression"
+name: "An alert whose every copy leaves the namespace out is listed, and gets no second rule"
 trigger: fixtures/rule-skips-namespace.json
 expect:
   verdict: gaps

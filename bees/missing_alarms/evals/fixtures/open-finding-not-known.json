@@ -1,0 +1,127 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "plan": {
+    "v": 2,
+    "open": [
+      {
+        "t": "payments/payments-api",
+        "c": "unwatched:payments_queue_expired_total",
+        "ti": "No alert rule uses payments-api's expired requests"
+      }
+    ],
+    "created": []
+  },
+  "context": {
+    "find_gaps": {
+      "about": {
+        "status": "ok",
+        "reason": "",
+        "namespace": "payments",
+        "history_days": 14,
+        "running_workloads": 4,
+        "no_app_metrics": false,
+        "minor": 0,
+        "plan_entries_not_read": 0,
+        "rules": {
+          "complete": false,
+          "missing": [
+            "The agent may not read PrometheusRule objects."
+          ],
+          "notes": [],
+          "setup": "cluster",
+          "can_create_rule": true,
+          "cannot_create_cause": ""
+        },
+        "not_looked_at": "Failures kept only in a label, such as status=\"error\", and alerts kept in other tools are not looked at.",
+        "findings": 2
+      },
+      "copy": {
+        "checked": [
+          {
+            "target": "payments",
+            "check": "no_app_metrics"
+          },
+          {
+            "target": "payments",
+            "check": "find_gaps"
+          }
+        ],
+        "skipped": [
+          {
+            "target": "payments",
+            "check": "alert_rules",
+            "reason": "The agent may not read PrometheusRule objects."
+          }
+        ]
+      },
+      "created": [],
+      "cut": [],
+      "earlier": [
+        {
+          "t": "payments/payments-api",
+          "c": "unwatched:payments_queue_expired_total",
+          "stays": true,
+          "why": "not_known"
+        }
+      ],
+      "findings": [
+        {
+          "target": "payments/payments-api",
+          "check": "unwatched:payments_queue_expired_total",
+          "severity": "warning",
+          "next": "ticket",
+          "title": "Not every alert rule could be read, so whether one covers payments_queue_expired_total on payments-api is not known now",
+          "detail": "Not every alert rule could be read, so whether one covers payments_queue_expired_total on payments-api is not known now.",
+          "fix": "Fix what kept Nudgebee from reading every rule: The agent may not read PrometheusRule objects.",
+          "detail_from": {
+            "key": "payments-api|payments_queue_expired_total",
+            "key_field": "key",
+            "field": "sentence"
+          },
+          "value": 235,
+          "unit": "failures"
+        },
+        {
+          "target": "payments",
+          "check": "alert_rules",
+          "severity": "info",
+          "next": "ticket",
+          "title": "Not every alert rule of the cluster could be read",
+          "detail": "Not every alert rule of the cluster could be read.",
+          "fix": "Fix what kept Nudgebee from reading every rule: The agent may not read PrometheusRule objects.",
+          "detail_from": {
+            "key": "alert_rules",
+            "key_field": "key",
+            "field": "sentence"
+          }
+        }
+      ],
+      "gaps": [],
+      "measure": [],
+      "names_not_read": [],
+      "not_known": [
+        {
+          "target": "payments/payments-api",
+          "metric": "payments_queue_expired_total",
+          "same_as": [],
+          "key": "payments-api|payments_queue_expired_total"
+        }
+      ],
+      "results": [
+        {
+          "key": "payments-api|payments_queue_expired_total",
+          "sentence": "`payments_queue_expired_total` on payments/payments-api rose by 235 in the last 14 days, on 2 of 14 days; highest 140 on 01-06. No alert rule that covers it was found, but not every rule could be read. No alert received in that time names this workload."
+        },
+        {
+          "key": "alert_rules",
+          "sentence": "Not every alert rule could be read, so it is not known whether one watches this failure of payments: `payments_queue_expired_total` on payments-api (235 in 14 days). The agent may not read PrometheusRule objects."
+        }
+      ],
+      "watched": []
+    }
+  }
+}

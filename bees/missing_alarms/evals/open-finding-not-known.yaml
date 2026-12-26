@@ -1,0 +1,5 @@
+name: "An open finding stays open when not every rule could be read, and gets no rule"
+trigger: fixtures/open-finding-not-known.json
+expect:
+  verdict: gaps
+  runs: [find_gaps]
