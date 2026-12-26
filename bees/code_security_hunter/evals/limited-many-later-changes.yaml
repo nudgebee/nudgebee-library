@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and 9 pull requests merged since seen touched the open flaw's file - the first 5 are read, the other 4 are in its to_read, seen is now, and the summary says 4 are left"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

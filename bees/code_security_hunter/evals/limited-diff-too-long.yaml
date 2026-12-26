@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, and the change pull request 420 made to the open flaw's one file is over 64 KB, also when every other file is left out - its diff is read twice at most, 420 is in the flaw's unread, seen is now, and the flaw stays open with \"Not checked against #420.\" in its detail"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

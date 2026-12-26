@@ -1,0 +1,5 @@
+name: "open_prs is true, acme/api is private, and the plan has one open High flaw in acme/api whose ticket_url is https://github.com/acme/tracker/issues/6 - open_fix_pr is run without ticket_url"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

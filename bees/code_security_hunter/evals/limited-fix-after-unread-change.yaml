@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the open flaw has unread 412, and pull request 420, merged later, adds the missing check with nothing merged after it - unread is emptied, and the flaw is in checked and not in findings"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

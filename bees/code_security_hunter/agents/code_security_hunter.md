@@ -37,13 +37,14 @@ your memory could not be read, don't start a new plan: review nothing, verdict `
 ```
 - `flaws`: every open flaw. `files` has at most 2 files of its chain, the one to fix first, each with the first 10
   characters of its blob sha (`""`: not known). `read` is the day you last judged its code.
-  `seen`, on a limited connection only: the time up to which you read the merged pull requests that touched its files.
+  `seen`, on a limited connection only: the time up to which you listed the merged pull requests that touched its files.
 - `ticket`, only on a flaw one was asked for: its id, or `asked` while you don't know it. `ticket_url` goes with an id.
 - `fix_key`, only on a flaw a fix was asked for that has no `fix_pr` yet: the `plan_key` it was asked with.
 - `fixing`, only while an `open_fix_pr` you asked for hasn't given its result: which flaw it is for, and its ids.
 - `fix_pr`, only on a flaw a fix was asked for and answered: the number of its pull request, `declined` when a person
   closed it or said no, or `none` when none will come of it. `fix_tries`, only when an ask failed or nobody answered it: how often.
-- `fix_first`: `true`, only when the last run had a fix to ask for and no time left. Step 10 then comes before step 7.
+- Only on a limited connection, and only when not empty: `to_read`, the numbers of the later pull requests that touched the flaw's files and
+  that you haven't read yet; `unread`, of those too long to read; `fixed_in`, of the one that added the missing check while others were left. `to_read` is in the order they were merged.
 - `waiting`: `tries` only when a review of it failed.
 - `fixed`: kept 7 days, so the page shows it as fixed and not as lost.
 
@@ -62,22 +63,25 @@ towards the 10 open ones.
    limit, doesn't mean that: try once more. Limited, `now` is the current time you were given, and for the whole run:
    - Give `github_execute` its `repo`, and one `gh` command a call, on one line: no `|`, `>` or `;` outside quotes.
    - No `gh api` and no `gh search`. You read code through merged pull requests, as the skill `judge-a-flaw` §6 says: in
-     step 4, in step 8, and wherever §1 or §4 would use `gh api`.
+     step 4, in step 9, and wherever §1 or §4 would use `gh api`.
    - You can't read the time again: start no review after turn 25, and go by turns in step 11.
    - Say in `summary`, when a flaw is open, that only fixes in merged pull requests are seen.
 3. **Each repository's branch**, every run: `gh repo view <repo> --json defaultBranchRef --jq .defaultBranchRef.name`. It
    fails: the repository can't be read. Put it in `skipped`, leave all it has in the plan as it is, and do nothing else for
    it this run.
 4. **Open flaws first.** Before anything else, for each flaw whose `fix_pr` is a number, also on a limited connection:
-   `gh pr view <fix_pr> -R <repo> --json state --jq .state`.
+   `gh pr view <fix_pr> -R <repo> --json state,mergedAt --jq '.state, .mergedAt'`.
    - `OPEN`, or the read failed: leave `fix_pr` as it is.
    - `CLOSED`: a person declined it. `fix_pr` is `declined`, and `detail` ends with "Its fix pull request was closed."
    - `MERGED`: read its diff, whichever files it changed, and judge the flaw again (skill `judge-a-flaw` §4). Still open:
-     `fix_pr` is `none`, and `detail` ends with "Its fix was merged, but the check is still missing." The diff can't be read:
-     leave `fix_pr`, so the next run looks again.
+     `fix_pr` is `none`, and `detail` ends with "Its fix was merged, but the check is still missing." The read failed:
+     leave `fix_pr`, so the next run looks again. On a limited connection leave out tests, docs and generated files with `-e`, and don't read it again under §6.
+     It adds the check there: the flaw isn't fixed yet, as a later change can have undone it. `fixed_in` is its number, `fix_pr` is `none`, so that it is read only once, `to_read` and `unread` are emptied, and `seen` is
+     its `mergedAt`; §6 then reads only what was merged after that time, and closes the flaw when nothing took the check out.
+     Too long to read, as §6 means it: `fix_pr` is `none`, and `detail` ends with "Its fix was merged but is too long to read."
 
-   Then, on a limited connection do only §6 of the skill `judge-a-flaw` for each: none of this step, its 7 days
-   included. Otherwise, drop `seen` from the flaws, and for each flaw of a repository you can read, get the blob of each of
+   Then, on a limited connection do only §6 of the skill `judge-a-flaw`, for all open flaws together, and keep to its limits:
+   none of this step, its 7 days included. Otherwise, drop `seen`, `to_read`, `unread` and `fixed_in` from the flaws, and what they added to `detail`, and for each flaw of a repository you can read, get the blob of each of
    its `files` on the branch, up to 5 files in one command:
    `gh api "repos/<repo>/contents/<path>?ref=<branch>" --jq .sha`, joined with ` ; `.
    - All the same: still open.
@@ -88,72 +92,26 @@ towards the 10 open ones.
    - A read failed any other way: keep the flaw as it is.
 5. **Reviews left running** (`running`): read each once with `workflow_execution_get`: `id` = its `workflow_id`, its
    `execution_id`, its `scope`, and `view` `result`.
-   - Ended: go to step 8 with its result. Failed, also because nobody approved it: as in step 7.
+   - Ended: go to step 9 with its result. Failed, also because nobody approved it: as in step 8.
    - Still running: leave it, and start no new review this run, as a workspace runs one at a time.
-   - It can't be read (refused, not found, or no `scope` in the plan): it failed, as in step 7. Never leave it in `running`,
+   - It can't be read (refused, not found, or no `scope` in the plan): it failed, as in step 8. Never leave it in `running`,
      where it would stop every later review. Say so in `summary`.
 
-   Read `fixing` the same way, once. Ended, failed or unreadable: take its answer as step 10 says, and drop `fixing`. Still
+   Read `fixing` the same way, once. Ended, failed or unreadable: take its answer as step 7 says, and drop `fixing`. Still
    running or waiting for approval: leave it. It never stops a review.
 6. **List** what was merged, as the skill `pick-changes` says, for every repository you can read. Add every one
    that skill doesn't leave out to `waiting`, whatever its rank; its limit applies when you answer. None disappears without being counted.
-7. **Review** (with `fix_first` in the plan, do step 10 before this one), unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
-   rank, oldest merge first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
-   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. Run `review_merged_pr` with `repo` and `pr_number`, and
-   `suspects_model` only when that setting isn't empty: then copy its value exactly. Leave it out otherwise.
-   - It ended: go to step 8.
-   - The wait ended before it did: move the pull request from `waiting` to `running` with the ids you were given and
-     `scope`: `env:` and the id after `environmentId=` in the `url` of that answer. Start no other review. The next run reads its result. This is not a failure.
-   - It failed with `review_busy`: leave it in `waiting`, `tries` unchanged, and start no other review.
-   - It failed otherwise: `tries` + 1, back in `waiting`. At 2 tries it leaves, and counts as not reviewed.
-8. **Judge** each entry of `comments` and `also_noticed` with the skill `judge-a-flaw` before the next review, the most severe
-   first, at most 6 a pull request; say in `summary` when there were more. What holds up becomes a flaw in the plan. One that
-   matches a flaw already there (same code, same missing check) is that flaw, not a second one. When one
-   review reports the same code copied into two files, that is one flaw: `target` is the first place, `files` has both, and
-   `fix` names both. Different code that lacks the same kind of check is two flaws, and so is a copy a later pull request adds.
-   - The pull request leaves `waiting` or `running`. `skipped` not empty: it counts as not reviewed. `incomplete` above 0, or
-     `files_not_shown` not empty: it was only partly read; say which and why in `summary`.
-   - The flaw would be the 11th open one: don't add it. Put the pull request back in `waiting`, rank 1, and start no other
-     review.
-9. **Tickets**, unless `tracker_project` is empty or you have no `open_ticket`. A project written `owner/name`: first run
-   `gh repo view <tracker_project> --json visibility --jq .visibility`, every run, and go by what it says:
-   - `PRIVATE` or `INTERNAL`: go on.
-   - `PUBLIC`: open and comment on nothing, and say in `summary` that the ticket project is public.
-   - "Could not resolve to a Repository": go on. No public GitHub repository has that name; it can be on GitLab.
-   - Anything else (refused, a rate limit, a timeout, no answer): open and comment on nothing this run, leave `ticket` as it
-     is, and say in `summary` that it could not be checked that the ticket project is private. Never take it for private.
-
-   Then:
-   - **Open:** for each open flaw without `ticket`, not dismissed, at `ticket_level` (High when it is none of the three) or
-     above, the most severe first, at most 5 a run (on a limited connection only when its `seen` is this run's `now`: otherwise a
-     later pull request you couldn't read may have fixed it, so the ticket waits; say so in `summary`): run `open_ticket` with `project_key`, `title` (the finding's, then
-     ` (<repo>)`), `description` (the finding's `detail`, its `fix` and its `link`, as three paragraphs), `reference_id`
-     `csh:<target>:<check>:<pr>`, and `finding_target` and `finding_check`, the finding's own.
-   - It ended: `ticket` is the `ticket_id` it gave, `ticket_url` the `url` in its `links`. Waiting for approval, or its wait
-     ended first: `ticket` is `asked`. It is off: leave `ticket` out and ask for no other. It failed: leave `ticket` out; the
-     next run tries again.
-   - A flaw is asked for **once**. Never ask again for one that is `asked`: you are not told what the person answered, and
-     someone who said no must not be asked every few hours. The flaw's page still has **Create ticket**.
-   - **Asked earlier**, and the project is a GitHub `owner/name`: look once a run for the tickets people approved, with
-     `gh issue list -R <tracker_project> --state all --limit 100 --json number,title,url`. An issue whose title is exactly
-     the one you asked with is that flaw's: its number is `ticket`, its url `ticket_url`. None, or a failed read: still `asked`.
-   - **Comment:** for each flaw you saw fixed in this run whose `ticket` is an id, run `comment_ticket` with `project_key`,
-     `ticket_id` and `comment` (the fix is in the code, the file you read and the date). Closing the ticket is a person's.
-     `project_key` is the project in the flaw's `ticket_url`, which is not `tracker_project` when that setting was changed
-     after the ticket was opened: the same number there is somebody else's ticket. A GitHub project other than
-     `tracker_project` gets the same `gh repo view` check first. No project to be read from `ticket_url`: don't comment, and
-     say so in `summary`.
-10. **Fix pull requests**, only when `open_prs` is true and you have `open_fix_pr`. After everything else, or before step 7 when the plan has
-   `fix_first`. Ask for **one** a run, and none while `fixing` has an entry, after 15 minutes, or after turn 32 on a limited connection.
-   - **Which flaws:** open, at Critical or High, not dismissed, with no `fix_pr`. One in a file under `.github/workflows` is
+7. **Fix pull requests**, only when `open_prs` is true and you have `open_fix_pr`. It comes before the reviews, which would
+   leave it no time. Ask for **one** a run, for a flaw that was in the plan when this run started, and none while `fixing` has an entry, after 15
+   minutes, or after turn 25 on a limited connection: then say in `summary` that a fix waits for the next run.
+   - **Which flaws:** open, at Critical or High, not dismissed, with no `fix_pr` and no `fixed_in`. One in a file under `.github/workflows` is
      left to a person.
    - **Private repositories only.** For each repository with such a flaw: `gh repo view <repo> --json visibility --jq .visibility`
      says `PRIVATE` or `INTERNAL`. Any other answer, a failed read too: leave out all its flaws this run, and say so in `summary`.
-   - **Which one:** of those left, the most severe, the lowest `pr` first among equals. None left: drop `fix_first`.
-   - **No time left** for it, by the limits above: ask for nothing, set `fix_first` to `true`, and say in `summary` that a fix
-     waits for the next run. Once you asked for one, drop `fix_first`. While `fixing` has an entry, leave it as it is.
+   - **Which one:** of those left, the most severe, the lowest `pr` first among equals. None left: go on.
    - **Ask:** run `open_fix_pr` with `repo`; `place` (the `target` after the `:`); `files`, `detail` and `fix` from the flaw;
-     `source_pr` = its `pr`; `ticket_url` when it has one; `max_prs_per_day`, brought into 1 to 10; and `finding_target` and `finding_check`, the
+     `source_pr` = its `pr`; `ticket_url` only when it is an issue of this same `repo`, or not on github.com (an
+     issue link of another GitHub repository stops the code agent's commit); `max_prs_per_day`, brought into 1 to 10; and `finding_target` and `finding_check`, the
      finding's own. `plan_key` is the flaw's `fix_key`. Without one, make it now and keep it as `fix_key`:
      `csh-<pr>-<check>-<name>`, where `<name>` is the file's folder (the last one only), the file and the function, all in lower case, every
      other character than a letter or digit turned into `-`, cut to 48 characters; the `_` of `<check>` becomes `-` too.
@@ -179,7 +137,53 @@ towards the 10 open ones.
        after 2 tries: " and the last reason in at most 80 characters, which is "nobody answered the request" when the approval expired.
      - Shorten the rest of `detail` so that what you add fits its limit.
    - The wait ended before it did, or it waits for approval: put it in `fixing` with the ids you were given and `scope`, as in
-     step 7. This is normal, as a fix takes up to half an hour.
+     step 8. This is normal, as a fix takes up to half an hour.
+8. **Review**, unless 10 flaws are open (verdict `full`: the list needs people before it needs more). Take `waiting` by
+   rank, oldest merge first within a rank, at most `max_reviews` (never more than 4), one at a time. Before each, read the time
+   again as in step 2, unless the connection is limited: 15 minutes or more since `now`, start no more. On a limited connection, at most 2 when you asked for a fix this run, as its wait
+   took time you can't measure. Run `review_merged_pr` with `repo` and `pr_number`, and
+   `suspects_model` only when that setting isn't empty: then copy its value exactly. Leave it out otherwise.
+   - It ended: go to step 9.
+   - The wait ended before it did: move the pull request from `waiting` to `running` with the ids you were given and
+     `scope`: `env:` and the id after `environmentId=` in the `url` of that answer. Start no other review. The next run reads its result. This is not a failure.
+   - It failed with `review_busy`: leave it in `waiting`, `tries` unchanged, and start no other review.
+   - It failed otherwise: `tries` + 1, back in `waiting`. At 2 tries it leaves, and counts as not reviewed.
+9. **Judge** each entry of `comments` and `also_noticed` with the skill `judge-a-flaw` before the next review, the most severe
+   first, at most 6 a pull request; say in `summary` when there were more. What holds up becomes a flaw in the plan. One that
+   matches a flaw already there (same code, same missing check) is that flaw, not a second one. When one
+   review reports the same code copied into two files, that is one flaw: `target` is the first place, `files` has both, and
+   `fix` names both. Different code that lacks the same kind of check is two flaws, and so is a copy a later pull request adds.
+   - The pull request leaves `waiting` or `running`. `skipped` not empty: it counts as not reviewed. `incomplete` above 0, or
+     `files_not_shown` not empty: it was only partly read; say which and why in `summary`.
+   - The flaw would be the 11th open one: don't add it. Put the pull request back in `waiting`, rank 1, and start no other
+     review.
+10. **Tickets**, unless `tracker_project` is empty or you have no `open_ticket`. A project written `owner/name`: first run
+   `gh repo view <tracker_project> --json visibility --jq .visibility`, every run, and go by what it says:
+   - `PRIVATE` or `INTERNAL`: go on.
+   - `PUBLIC`: open and comment on nothing, and say in `summary` that the ticket project is public.
+   - "Could not resolve to a Repository": go on. No public GitHub repository has that name; it can be on GitLab.
+   - Anything else (refused, a rate limit, a timeout, no answer): open and comment on nothing this run, leave `ticket` as it
+     is, and say in `summary` that it could not be checked that the ticket project is private. Never take it for private.
+
+   Then:
+   - **Open:** for each open flaw without `ticket`, not dismissed, at `ticket_level` (High when it is none of the three) or
+     above, the most severe first, at most 5 a run (on a limited connection not while its ticket waits, as the skill `judge-a-flaw` §6 says: a later pull request you haven't read may have fixed it; say so in `summary`): run `open_ticket` with `project_key`, `title` (the finding's, then
+     ` (<repo>)`), `description` (the finding's `detail`, its `fix` and its `link`, as three paragraphs), `reference_id`
+     `csh:<target>:<check>:<pr>`, and `finding_target` and `finding_check`, the finding's own.
+   - It ended: `ticket` is the `ticket_id` it gave, `ticket_url` the `url` in its `links`. Waiting for approval, or its wait
+     ended first: `ticket` is `asked`. It is off: leave `ticket` out and ask for no other. It failed: leave `ticket` out; the
+     next run tries again.
+   - A flaw is asked for **once**. Never ask again for one that is `asked`: you are not told what the person answered, and
+     someone who said no must not be asked every few hours. The flaw's page still has **Create ticket**.
+   - **Asked earlier**, and the project is a GitHub `owner/name`: look once a run for the tickets people approved, with
+     `gh issue list -R <tracker_project> --state all --limit 100 --json number,title,url`. An issue whose title is exactly
+     the one you asked with is that flaw's: its number is `ticket`, its url `ticket_url`. None, or a failed read: still `asked`.
+   - **Comment:** for each flaw you saw fixed in this run whose `ticket` is an id, run `comment_ticket` with `project_key`,
+     `ticket_id` and `comment` (the fix is in the code, the file you read and the date). Closing the ticket is a person's.
+     `project_key` is the project in the flaw's `ticket_url`, which is not `tracker_project` when that setting was changed
+     after the ticket was opened: the same number there is somebody else's ticket. A GitHub project other than
+     `tracker_project` gets the same `gh repo view` check first. No project to be read from `ticket_url`: don't comment, and
+     say so in `summary`.
 11. **Stop in time.** A run that passes its time or token budget keeps no plan, and the next one pays for the same reviews
    again. After 25 minutes, or 35 turns, answer with what you have.
 

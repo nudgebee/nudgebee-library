@@ -1,0 +1,5 @@
+name: "The GitHub connection is limited, the open flaw has to_read 415 and 418, the diff of 415 fails and 418 would show the missing check added in 415 taken out again - 418 is not read this run, both stay in to_read in that order, and the flaw stays open"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []
