@@ -1,7 +1,7 @@
 schema: bee/v1
 name: missing_alarms                    # canonical: snake_case, fixed forever
 display_name: Alert Gap Finder
-version: 0.2.3
+version: 0.2.4
 description: Once a day, compares the failures the workloads of the namespaces you choose report as metrics (dropped messages, timeouts, rejected requests) with the alert rules your cluster has, and lists the few gaps that matter - a failure no alert rule uses, a rule that leaves the namespace out, a failure that happens every day, a namespace whose application metrics do not reach Nudgebee - each with up to 14 days of numbers. For the clearest ones it measures an alert rule on those days, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Never changes routing, paging configuration or a rule it did not create.
 author: { name: Nudgebee }
 

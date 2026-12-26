@@ -49,8 +49,11 @@ count), the rule quoted, and each rule body tried with its verdict.
 For each `open` entry, from this run's `find_gaps`:
 - still listed: keep it, with this run's `ex`; keep its `rule` without measuring again;
 - an alert rule uses it now: to `closed` (`watched`) and `checked`;
-- no longer listed, and its namespace was read: to `closed` (`gone`) and `checked`;
-- the namespace was not read: keep it, and put it in `skipped` with the reason.
+- `no_app_metrics`: true again: keep it. In `find_gaps`' `checked` rows: to `closed` (`gone`), those
+  rows close it;
+- no longer listed, and its namespace's `status` is `ok`: to `closed` (`gone`) and `checked`;
+- any other `status`: keep it, also when `gaps` is empty: nothing was judged. `find_gaps`' `skipped`
+  row says why.
 
 ## Chat: create
 "create <target> <check>" (or the title of an open finding):

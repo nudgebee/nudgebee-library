@@ -11,8 +11,10 @@ Run `find_gaps` for every chosen namespace, all in the same turn. Under `decide.
   `alerts` received on the workload, `same_as` (the same failure under other names) and its `key`;
 - `no_app_metrics`: true when Nudgebee receives no application metric from the namespace. Its
   workloads may still send them to a store Nudgebee does not read: never say they report none;
-- `status: query_refused` or `too_early`: the namespace was not checked. Put `{target: <namespace>, reason}` in
-  `skipped`; its open findings stay as they are.
+- `status` other than `ok` (`query_refused`, `too_early`, `no_history`): the namespace's failures were
+  not judged. Never say it has no gaps; its open `unwatched`, `standing` and `skips_namespace` findings
+  stay as they are;
+- `checked` and `skipped`: rows to copy as they are into the answer's fields of the same name.
 Never look for more failures yourself.
 
 ## 2. Match them with the alert rules

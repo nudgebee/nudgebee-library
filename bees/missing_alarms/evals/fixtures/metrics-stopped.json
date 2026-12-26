@@ -1,0 +1,39 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "plan": {
+    "v": 2,
+    "open": [
+      {
+        "t": "payments/payments-queue",
+        "c": "unwatched:payments_queue_expired_total",
+        "ti": "No alert rule uses payments-queue's expired messages",
+        "at": "2026-01-05",
+        "k": "payments-queue|payments_queue_expired_total"
+      }
+    ],
+    "closed": [],
+    "created": []
+  },
+  "context": {
+    "find_gaps": {
+      "status": "no_history",
+      "history_days": 0,
+      "running_workloads": 1,
+      "no_app_metrics": true,
+      "gaps": [],
+      "reason": "Nudgebee receives no application metrics from payments",
+      "checked": [],
+      "skipped": [
+        {
+          "target": "payments",
+          "check": "find_gaps",
+          "reason": "Nudgebee receives no application metrics from payments"
+        }
+      ]
+    }
+  }
+}

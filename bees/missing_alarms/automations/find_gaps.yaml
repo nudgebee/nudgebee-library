@@ -15,8 +15,11 @@
 #           bursts    any other.
 #   A counter that rose under 3 in all is only counted (minor).
 # - Counters with the same daily values (within 3%) on one workload are one entry (same_as names the others).
-# - no_app_metrics: Nudgebee receives none from the namespace. Its workloads may still report them to
-#   a store it does not read.
+# - no_app_metrics: Nudgebee receives none from the namespace, though a Deployment, StatefulSet or
+#   DaemonSet runs in it. Its workloads may still report them to a store it does not read.
+# - status no_history: the store holds no counter of the namespace, so nothing was judged. No gaps then
+#   does not mean there are none.
+# - checked and skipped: the namespace's own rows for the answer's fields of the same name.
 # - alerts: what was received on that workload in the 14 days; alerts_status not_matched means no
 #   alert names that workload at all, so an empty list says nothing.
 #
@@ -52,7 +55,9 @@ definition:
             // Anything received at all, then the counters per day: one instant query each, since a store
             // refuses them over the 14 days at once.
             var now = { own: 'count({namespace="' + ns + '",__name__!~"' + own + '"})',
-               running: 'count(kube_deployment_status_replicas_available{namespace="' + ns + '"} > 0)' };
+               deployments: 'count(kube_deployment_status_replicas_available{namespace="' + ns + '"} > 0)',
+               statefulsets: 'count(kube_statefulset_status_replicas_ready{namespace="' + ns + '"} > 0)',
+               daemonsets: 'count(kube_daemonset_status_number_ready{namespace="' + ns + '"} > 0)' };
             for (var k = 0; k < 14; k++) now["h" + (k < 10 ? "0" : "") + k] = 'count({namespace="' + ns + '",__name__=~".+_(total|count)",__name__!~"' + own + '"}' + (k ? " offset " + k + "d" : "") + ")";
             return { ns: ns, end_unix: end, end: iso(end), start: iso(end - 13 * 86400),
               names: { names: "count by (__name__) (last_over_time(" + sel + "[1d]))" },
@@ -153,10 +158,12 @@ definition:
             var w = data.window, ns = w.ns;
             function ts(t) { t = Number(t); return t > 1e12 ? t / 1000 : t; }
             function day(i) { return new Date((w.end_unix - (H - 1 - i) * 86400) * 1000).toISOString().slice(5, 10); }
+            // The namespace's row for the answer when its gaps could not be judged.
+            function skip(reason) { return [{ target: ns, check: "find_gaps", reason: reason }]; }
             function num(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
             if (data.names_status !== "COMPLETED" || data.values_status !== "COMPLETED" || data.now_status !== "COMPLETED") {
-              return { status: "query_refused", namespace: ns, gaps: [], results: [],
-                       reason: "the metrics store refused the queries: " + String(data.names_error || data.values_error || data.now_error).slice(0, 200) };
+              var refused = "the metrics store refused the queries: " + String(data.names_error || data.values_error || data.now_error).slice(0, 200);
+              return { status: "query_refused", namespace: ns, gaps: [], results: [], reason: refused, checked: [], skipped: skip(refused) };
             }
             function one(key) {
               var v = null;
@@ -168,15 +175,23 @@ definition:
               return v;
             }
             // The days the store holds: back to the oldest day end with an application metric.
-            var H = 0, running = one("running"), received_now = one("own") > 0;
+            var H = 0, running = one("deployments") + one("statefulsets") + one("daemonsets"), received_now = one("own") > 0;
+            // Its row when metrics arrive now: a store may still hold days of metrics that stopped.
+            var ARRIVES = received_now ? [{ target: ns, check: "no_app_metrics" }] : [];
             for (var k = 0; k < 14; k++) if (one("h" + (k < 10 ? "0" : "") + k) > 0) H = k + 1;
             if (H === 0) {
               var none = running > 0 && !received_now;
-              return { status: "ok", namespace: ns, history_days: 0, running_deployments: running, no_app_metrics: none, gaps: [], minor: 0, cut: [], names_not_read: [],
-                results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running deployments, the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures." }] : [] };
+              var why = none ? "Nudgebee receives no application metrics from " + ns
+                : received_now ? "Nudgebee receives metrics of " + ns + " but no counter, so there is nothing to judge by day"
+                : "no Deployment, StatefulSet or DaemonSet runs in " + ns + " now, and Nudgebee has no application metrics of it";
+              return { status: "no_history", namespace: ns, history_days: 0, running_workloads: running, no_app_metrics: none, gaps: [], minor: 0, cut: [], names_not_read: [],
+                reason: why, checked: ARRIVES, skipped: skip(why),
+                results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running workload" + (running > 1 ? "s" : "") + ", the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures." }] : [] };
             }
-            if (H < 3) return { status: "too_early", namespace: ns, history_days: H, no_app_metrics: false, gaps: [], results: [],
-              reason: "Nudgebee has application metrics of " + ns + " for " + H + " day" + (H > 1 ? "s" : "") + " only; gaps are judged from 3 days on" };
+            if (H < 3) {
+              var early = "Nudgebee has application metrics of " + ns + " for " + H + " day" + (H > 1 ? "s" : "") + " only; gaps are judged from 3 days on";
+              return { status: "too_early", namespace: ns, history_days: H, no_app_metrics: false, gaps: [], results: [], reason: early, checked: ARRIVES, skipped: skip(early) };
+            }
             // Per workload: the first label present names it.
             var LABELS = ["k8s_deployment_name", "deployment", "app", "service_name", "service", "job"], rows = {};
             (data.values || []).forEach(function (q) {
@@ -242,7 +257,8 @@ definition:
                   : "Alerts received on this workload in that time: " + r.alerts.map(function (a) { return a.alert + " (" + a.events + ")"; }).join(", ") + ".");
             });
             var res = gaps.map(function (r) { return { key: r.key, sentence: r.sentence }; });
-            return { status: "ok", namespace: ns, history_days: H, running_deployments: running, no_app_metrics: false,
+            return { status: "ok", namespace: ns, history_days: H, running_workloads: running, no_app_metrics: false,
+                     checked: ARRIVES.concat([{ target: ns, check: "find_gaps" }]), skipped: [],
                      gaps: gaps, minor: minor, cut: cut, names_not_read: data.pick.not_read, results: res };
           })()
       timeout: "30s"
