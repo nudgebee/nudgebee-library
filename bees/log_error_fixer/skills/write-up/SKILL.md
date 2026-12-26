@@ -30,13 +30,14 @@ requests from being served; else `warning`. **`value`:** yesterday's count. **`u
 open, else `open`. **`next`:** `review` when a pull request is open or the cause is unknown, else
 `ticket`.
 
-**Note `detail`** (Markdown, under 3,000 characters, written once, on the first statement):
+**Note `detail`** (Markdown, under 3,000 characters, written when the error is explained, and again when
+explaining it again finds the cause or something new):
 ```
 **What:** <the error in one sentence, with the app, and since when>
 **Why:** <the cause in 1–3 sentences, from what you read this run>
 
 **Evidence:**
-- Counts per day, oldest first: <the 9 numbers from confirm_signature, kept in the pending entry's `d`>
+- Counts per day, oldest first: <the 9 numbers from confirm_signature, kept in the pending entry's `d`; for an error explained again, yesterday's count only>
 - <up to 3 log lines, trimmed, ids removed>
 - <the code line or the workload state that shows the cause, with where it came from>
 
@@ -65,8 +66,10 @@ Where: <file:line or function from the stack frame or the code search>
 Cause: <the cause, 1–3 sentences>
 Evidence: <the counts and up to 2 trimmed log lines>
 Make the smallest change that stops this error at its cause. Do not hide it by lowering the log
-level, catching and ignoring it, or deleting the log line. Add or update a test when the repository
-has tests for this code. Do not change CI configuration.
+level, catching and ignoring it, or deleting the log line. Do not remove or loosen a check that
+refuses something on purpose (a permission, a token, a limit, a validation): change what reaches it.
+If the default branch no longer has this cause, change nothing and say so. Add or update a test when
+the repository has tests for this code. Do not change CI configuration.
 In the pull request description, say what the error was, its cause, what the change does, and how
 to confirm it is fixed (no "<literal>" lines from <app> for 3 days after deploy).
 ```

@@ -11,14 +11,18 @@ become a ticket:
 3. Skips a message whose app is no longer running (a one-off or test pod), or whose app name
    carries a UUID (a pod named per run, such as a script run), and works out the cause
    of each other new message: its log lines, the workload's state, and, when you
-   list the repository that builds the app, the code where the error is logged. At most 5 new
-   messages a run; the rest wait for the next runs.
+   list the repository that builds the app, the code where the error is logged. At most 5
+   messages a run; the rest wait for the next runs. A message whose cause was not found is looked at
+   again on later runs, up to 3 times in all, while it is still logged.
 4. Lists each new message on its page with what happens, why, the evidence, one proposed fix and
    how to confirm it is fixed. **Create ticket** on a finding opens the ticket with that text.
 5. With a repository listed for the app and the cause in its code, asks the code agent for a fix
    pull request (at most 2 a day; it never merges, never changes CI configuration, and never
-   reopens a pull request a person closed). A request that could not be opened (the day's limit
-   was reached, or the code agent failed) is asked for again on a later run, up to 3 times.
+   reopens a pull request a person closed). It asks for none when the default branch already has the
+   fix, or when the error is a check refusing something on purpose and what it refuses comes from
+   elsewhere; the finding then says what to do instead. A request with no pull request yet (the day's
+   limit was reached, or the code agent failed or needed longer) is asked for again on a later day,
+   up to 3 times.
 6. Keeps each finding while its message is still logged, and clears it after 3 quiet days.
 
 Spikes in errors that already existed are left to your error-log alerts.

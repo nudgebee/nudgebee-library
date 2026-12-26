@@ -5,4 +5,4 @@ triggers:
       cron: "0 5 * * *"
       evidence: "Daily new error message check."
     dedupe: "daily"
-    window: 24h
+    window: 20h                         # under a day: the daily run may start a little earlier than the day before

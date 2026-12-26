@@ -1,7 +1,7 @@
 schema: bee/v1
 name: log_error_fixer                   # canonical: snake_case, fixed forever
 display_name: Log Error Fixer
-version: 0.1.2
+version: 0.1.3
 description: Once a day, finds the error messages that started appearing in the logs of the namespaces you choose, works out why each one happens, lists each with the evidence, ready to become a ticket, and asks the code agent for a fix pull request where it can. Reads Loki or ClickHouse (OTel) logs.
 author: { name: Nudgebee }
 
@@ -126,4 +126,4 @@ budget:
   # Uncached input + output per run; input read from the prompt cache does not count.
   max_tokens_per_run: 300000
   max_runs_per_day: 2                   # the daily run plus one by hand
-  timeout: 30m
+  timeout: 35m                           # outlasts a scan and the pull request asks: each call waits up to 10 minutes for its run
