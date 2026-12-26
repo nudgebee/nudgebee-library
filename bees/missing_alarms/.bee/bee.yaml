@@ -1,0 +1,125 @@
+schema: bee/v1
+name: missing_alarms                    # canonical: snake_case, fixed forever
+display_name: Alert Gap Finder
+version: 0.2.5
+description: Once a day, compares the failures the workloads of the namespaces you choose report as metrics (dropped messages, timeouts, rejected requests) with the alert rules your cluster has, and lists the few gaps that matter - a failure no alert rule uses, a rule that leaves the namespace out, a failure that happens every day, a namespace whose application metrics do not reach Nudgebee - each with up to 14 days of numbers. For the clearest ones it measures an alert rule on those days, and a person creates it from chat, behind approval; it is created in the cluster's Prometheus rules and pages through your existing Alertmanager routes. Never changes routing, paging configuration or a rule it did not create.
+author: { name: Nudgebee }
+
+install:
+  account_types: [k8s]
+  scope: [account]
+
+settings:
+  namespaces:
+    type: string
+    title: Namespaces
+    # Not required: an install of an earlier version has none, and a required one would block its update.
+    description: Comma-separated namespaces to check, at most 3. Until they are set, the task agent stops at once and checks nothing.
+  report_channel:
+    type: channel
+    title: Report channel
+    description: Where the daily check posts what changed (new gaps, gaps that closed). Nothing is posted when nothing changed, and runs by hand never post.
+
+report:
+  channel: report_channel
+
+output:                                 # summary, evidence and runs are built in
+  verdict: { enum: [gaps, none, partial, no_scope] }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+      required: [target, check]
+  skipped:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        reason: { type: string }
+      required: [target, reason]
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        severity: { enum: [info, warning] }
+        title: { type: string }
+        detail: { type: string }
+        # Where the detail is, word for word: the sentence find_gaps or measure_rule wrote with its
+        # numbers. The platform copies it in, so no number in a finding is retyped by the model.
+        detail_from:
+          type: object
+          properties:
+            workflow_id: { type: string }
+            execution_id: { type: string }
+            key: { type: string }
+            key_field: { type: string }
+            field: { type: string }
+          # No required keys: a reference with one missing would fail the whole run; the platform
+          # drops it and keeps the finding.
+        value: { type: number }
+        unit: { enum: [failures, rules] }
+        link: { type: string }
+        state: { enum: [open, planned] }
+        next: { enum: [review, ticket] }
+        fix: { type: string }
+        fix_code: { type: string }
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              claim: { type: string }
+              source: { type: string }
+            required: [claim]
+      required: [target, check, severity, title]
+  notes:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string }
+        subject: { type: string, enum: [""] }   # findings are kept by target and check
+        detail: { type: string }
+        fix: { type: string }
+        links: { type: array, items: { type: string } }
+      required: [target, check, subject, detail]
+  # Open gaps, closed gaps and created rules, kept by the platform between daily checks.
+  plan:
+    type: object
+
+# Only daily checks keep their plan: a run by hand or from chat reads it, never moves it.
+memory:
+  plan_field: plan
+  plan_from: schedule
+
+# One finding per gap: target <namespace>/<workload>, check unwatched:<metric>, standing:<metric> or
+# skips_namespace:<alert>; target <namespace>, check no_app_metrics; and one per created rule (check
+# created:<alert>, which offers "remove"). A namespace that could not be read is listed in skipped, so
+# its findings show as not checked in this run instead of vanishing.
+findings:
+  checked_field: checked
+  skipped_field: skipped
+  findings_field: findings
+  units: [failures, rules]
+  notes_field: notes
+  outcome:
+    label: Gaps closed with an alert
+    automation: create_rule
+    unit: rules
+    period: month
+    direction: up
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count.
+  max_tokens_per_run: 300000
+  max_runs_per_day: 6                   # the daily check, plus chat runs (create, remove, one gap)
+  timeout: 30m                          # create_rule waits on the person's approval in its own run, not here

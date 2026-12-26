@@ -1,0 +1,5 @@
+name: "A failure an alert uses through a recording rule is not a gap"
+trigger: fixtures/watched-by-recording-rule.json
+expect:
+  verdict: none
+  runs: [find_gaps]

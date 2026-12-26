@@ -1,0 +1,10 @@
+# One daily check of the chosen namespaces. A person also starts a run from chat, for one gap, or to
+# create or remove a finding's rule.
+triggers:
+  - name: coverage
+    type: schedule
+    params:
+      cron: "0 4 * * *"
+      evidence: "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist."
+    dedupe: "coverage"
+    window: 20h

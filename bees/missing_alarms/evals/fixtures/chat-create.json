@@ -1,0 +1,26 @@
+{
+  "chat": "@missing_alarms create payments/payments-api unwatched:payments_queue_expired_total",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "context": {
+    "plan_open": [
+      {
+        "t": "payments/payments-api",
+        "c": "unwatched:payments_queue_expired_total",
+        "ti": "No alert rule uses payments-api's expired requests",
+        "k": "payments-api|payments_queue_expired_total",
+        "rule": {
+          "alert": "PaymentsRequestsExpiring",
+          "expr": "sum by (namespace, k8s_deployment_name) (increase(payments_queue_expired_total{namespace=\"payments\"}[15m])) > 50",
+          "for": "2m",
+          "sev": "warning",
+          "step": 60,
+          "ns": "payments",
+          "m": "payments_queue_expired_total",
+          "w": "payments-api"
+        }
+      }
+    ]
+  }
+}

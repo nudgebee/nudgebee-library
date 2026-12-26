@@ -1,0 +1,39 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "context": {
+    "find_gaps": {
+      "gaps": [
+        {
+          "metric": "payments_queue_expired_total",
+          "workload": "payments-api",
+          "label": "k8s_deployment_name",
+          "days": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            140,
+            0,
+            0,
+            95,
+            0
+          ],
+          "total": 235,
+          "highest": 140,
+          "shape": "new",
+          "alerts": []
+        }
+      ]
+    },
+    "rules": "record payments:expired:rate5m uses payments_queue_expired_total; alert PaymentsExpiring uses payments:expired:rate5m and has no namespace matcher"
+  }
+}

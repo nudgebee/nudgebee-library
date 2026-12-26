@@ -1,0 +1,7 @@
+name: "A failure that rose in bursts and no alert rule uses gets a measured rule"
+trigger: fixtures/unwatched-burst.json
+expect:
+  verdict: gaps
+  runs: [find_gaps, measure_rule]
+  inputs:
+    measure_rule: { namespace: payments, metric: payments_queue_expired_total, workload: payments-api }

@@ -1,0 +1,5 @@
+name: "A namespace with no failures ends without findings"
+trigger: fixtures/nothing-reported.json
+expect:
+  verdict: none
+  runs: [find_gaps]

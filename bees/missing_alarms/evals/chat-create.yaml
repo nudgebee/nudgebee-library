@@ -1,0 +1,7 @@
+name: "create on an open gap runs create_rule with the gap's measured rule"
+trigger: fixtures/chat-create.json
+expect:
+  verdict: none
+  runs: [create_rule]
+  inputs:
+    create_rule: { alert: PaymentsRequestsExpiring, for: 2m, severity: warning, namespace: payments, metric: payments_queue_expired_total, workload: payments-api }

@@ -1,0 +1,5 @@
+name: "A failure that happens every day is listed without an alert rule"
+trigger: fixtures/standing-failure.json
+expect:
+  verdict: gaps
+  runs: [find_gaps]

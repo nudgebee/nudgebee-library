@@ -1,0 +1,74 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "plan": {
+    "v": 2,
+    "open": [],
+    "closed": [
+      {
+        "t": "payments/payments-api",
+        "c": "unwatched:payments_queue_expired_total",
+        "o": "gone",
+        "hi": 140,
+        "at": "2026-01-05"
+      }
+    ],
+    "created": []
+  },
+  "context": {
+    "find_gaps": {
+      "status": "ok",
+      "history_days": 14,
+      "running_workloads": 4,
+      "no_app_metrics": false,
+      "gaps": [
+        {
+          "metric": "payments_queue_expired_total",
+          "workload": "payments-api",
+          "label": "k8s_deployment_name",
+          "key": "payments-api|payments_queue_expired_total",
+          "days": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            95,
+            0,
+            0
+          ],
+          "total": 95,
+          "highest": 95,
+          "shape": "new",
+          "same_as": [],
+          "alerts": []
+        }
+      ],
+      "minor": 0,
+      "cut": [],
+      "names_not_read": [],
+      "checked": [
+        {
+          "target": "payments",
+          "check": "no_app_metrics"
+        },
+        {
+          "target": "payments",
+          "check": "find_gaps"
+        }
+      ],
+      "skipped": []
+    },
+    "rules": "no PrometheusRule, VMRule or rule ConfigMap uses payments_queue_expired_total",
+    "measure_rule": "usable, 1 firing, fired on the highest day"
+  }
+}
