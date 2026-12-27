@@ -19,7 +19,7 @@ summary: Count a namespace's error messages on a day and three days earlier, and
 slug: log_error_fixer__scan_errors
 name: "Scan namespace error messages"
 description: "Counts the namespace's error log lines per app and message for one day and for the day three days earlier, and returns the messages seen at least min_count times on the day and never three days earlier. Loki or ClickHouse. Makes no change."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -29,6 +29,7 @@ definition:
     - { id: min_count, type: number, required: false, default: 20, description: "Lines a message needs on the day to be a candidate" }
     - { id: skip, type: string, required: false, default: "[]", description: "JSON list of keys never to return as candidates (pending, reported, rejected)" }
     - { id: watch, type: string, required: false, default: "[]", description: "JSON list of keys whose count on the day is wanted" }
+    - { id: unexplained, type: string, required: false, default: "[]", description: "JSON list of reported keys that have no cause yet: those logged on the day come back in explain_again" }
   triggers:
     - type: manual
   tasks:
@@ -293,6 +294,7 @@ definition:
           "min": {{ Inputs.min_count | default(20) | to_json }},
           "skip": {{ Inputs.skip | default("[]") | to_json }},
           "watch": {{ Inputs.watch | default("[]") | to_json }},
+          "unexplained": {{ Inputs.unexplained | default("[]") | to_json }},
           "probe": {% if Tasks.probe.output %}{"provider": {{ Tasks.probe.output.metadata.provider | default("") | to_json }}}{% else %}{"error": {{ Tasks.probe.error | default("probe failed") | to_json }}}{% endif %},
           "retention": {% if Tasks.retention.output %}{"lines": {{ Tasks.retention.output.logs | length }}}{% elif Tasks.retention.error %}{"error": {{ Tasks.retention.error | to_json }}}{% else %}null{% endif %},
           "retention_short": {% if Tasks.retention_short.output %}{"lines": {{ Tasks.retention_short.output.logs | length }}}{% elif Tasks.retention_short.error %}{"error": {{ Tasks.retention_short.error | to_json }}}{% else %}null{% endif %},
@@ -363,6 +365,10 @@ definition:
             watchKeys.forEach(function (k) { watch[k] = cD[k] || 0; if (meta[k]) watchPatterns[k] = meta[k][1]; });
             out.watch = watch;
             out.watch_patterns = watchPatterns;
+            // Reported errors still without a cause, as rows like the candidates: work for this run.
+            out.explain_again = parseList(data.unexplained).filter(function (k) { return meta[k]; }).map(function (k) {
+              return { key: k, app: meta[k][0], pattern: meta[k][1], literal: literal(meta[k][1]), today: cD[k] };
+            }).sort(function (a, b) { return b.today - a.today; });
             var total = 0, sigs = 0, big = 0;
             for (var k3 in cD) { total += cD[k3]; sigs++; if (cD[k3] >= min) big++; }
             out.totals = { lines: total, messages: sigs, messages_over_min: big, no_message_lines: nomsg, plain_text_lines: plain,

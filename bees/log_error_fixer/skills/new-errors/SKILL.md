@@ -37,6 +37,8 @@ Otherwise:
   finding.
 - `watch`: today's count for each key you passed in `watch`; `watch_patterns`: the pattern of each of
   those keys that was logged on the day.
+- `explain_again`: the keys you passed in `unexplained` that were logged on the day, most logged first,
+  with the same fields as a candidate. They are not new and are not confirmed: explain them this run.
 - `totals.plain_text_lines`: error lines per app that are not JSON. They cannot be split into
   messages: mention apps with more than `min_count` in the summary, once.
 - `totals.one_off`: messages of apps named with a UUID (a pod named per run, such as a script run),
@@ -63,11 +65,12 @@ starts from the previous one):
  "pending":  {"<ns>": [{"k": "<key>", "a": "<app>", "l": "<literal>", "p": "<pattern, first 100 chars>", "n": <today>, "first": "<first_seen>", "d": [<the 9 daily counts>]}]},
  "carried":  {"<ns>": ["<key>", ...]},
  "rejected": {"<ns>": {"<key>": "<date rejected>"}},
- "reported": {"<ns>": [{"k": "<key>", "also": ["<key>"], "t": "<finding target>", "ti": "<finding title>", "s": "<severity>", "pr": "<pull request url or empty>", "nx": "<next>", "first": "<first_seen>", "n": <last count>, "quiet": 0, "cleared": false,
-                        "fx": {"r": "<owner/name>", "w": "<file:line>", "c": "<cause, under 300 characters>", "tries": 0}}]}}
+ "reported": {"<ns>": [{"k": "<key>", "also": ["<key>"], "t": "<finding target>", "ti": "<finding title>", "s": "<severity>", "pr": "<pull request url or empty>", "nx": "<next>", "first": "<first_seen>", "n": <last count>, "quiet": 0, "cleared": false, "ex": 1,
+                        "fx": {"r": "<owner/name>", "w": "<file:line>", "c": "<cause, under 300 characters>", "tries": 0, "on": "<date last asked>"}}]}}
 ```
 `fx` is set only while a fix pull request is still to be asked for (it was capped, or its run
-failed); leave it out otherwise.
+failed or is still running); leave it out otherwise. `ex` is set only while the error has no cause
+yet: how many runs looked for one. At 3 it is not looked for again.
 Caps per namespace: `pending` 8, `carried` 10, `rejected` 40, `reported` 20. `also` holds the other
 keys of a same-cause error (usually empty). When `pending` is full, a new `new` verdict goes to
 `carried` and is confirmed again on a later run. When `carried` is over 10, keep the 10 with the
@@ -75,7 +78,8 @@ most lines today; the rest leave the plan.
 
 - **skip** for `scan_errors` = every key in `pending`, `reported` (with `also`) and `rejected`
   (rejected entries older than 7 days are dropped first). **watch** = the keys in `reported`, with
-  `also`; an entry's count is the sum over its keys.
+  `also`; an entry's count is the sum over its keys. **unexplained** = the `k` of each `reported` entry
+  with no cause yet: `nx` = `review`, no `pr`, no `fx`, not `cleared`, `ex` missing or under 3.
 - Confirm at most 6 candidates per namespace per run: the `carried` keys that are still candidates
   first, then the biggest. A candidate you did not confirm goes to `carried`; a carried key that is
   no longer a candidate leaves `carried`.

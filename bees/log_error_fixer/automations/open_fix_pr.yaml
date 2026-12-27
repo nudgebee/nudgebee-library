@@ -7,7 +7,7 @@ summary: Ask the code agent to fix one new error and open the fix as a pull requ
 slug: log_error_fixer__open_fix_pr
 name: "Open the fix pull request for a new error"
 description: "Asks the code agent for the smallest change that stops one new error, in the repository that builds the app, and opens it as one pull request. Answers opened, exists, declined, capped, held or none. Never merges."
-version: 1.0.1
+version: 1.0.2
 definition:
   version: "v1"
   inputs:
@@ -30,10 +30,10 @@ definition:
         namespace: "{{ Inputs.namespace }}"
         workload: "{{ Inputs.workload }}"
         max_prs_per_day: "{{ Inputs.max_prs_per_day }}"
-      timeout: "9m"
+      timeout: "28m"
   output:
     status: "{{ Tasks.open.output.status }}"
     pr_url: "{{ Tasks.open.output.pr_url | default('') }}"
     reason: "{{ Tasks.open.output.reason | default('') }}"
     links: '{% if Tasks.open.output.pr_url %}[{"label": "Pull request", "url": "{{ Tasks.open.output.pr_url }}"}]{% else %}[]{% endif %}'
-  timeout: "10m"
+  timeout: "29m"

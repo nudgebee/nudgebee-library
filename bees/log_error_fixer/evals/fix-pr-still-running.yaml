@@ -1,0 +1,5 @@
+name: "The code agent is still working when the call comes back: the request is kept, and asked for again on another day"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: found
+  runs: [scan_errors, confirm_signature, open_fix_pr]

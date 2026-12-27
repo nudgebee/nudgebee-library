@@ -1,0 +1,5 @@
+name: "The default branch already has the fix: no pull request, the finding names the commit"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: found
+  runs: [scan_errors, confirm_signature]
