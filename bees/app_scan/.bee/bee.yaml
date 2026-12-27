@@ -1,0 +1,113 @@
+schema: bee/v1
+name: app_scan                           # canonical: snake_case, fixed forever
+display_name: App Security Scan
+version: 0.1.0
+description: Scans the web apps you list in a non-production cluster, signed out - by their Service inside the cluster, or by a public host of the cluster's Ingresses - for what anyone could open without signing in - admin panels, open APIs, exposed files and misconfiguration - with GET and HEAD requests only. Lists each finding on its page and opens a ticket for it if you give it a tracker. It never sends a request that could change the app, and never scans a production account.
+author: { name: Nudgebee }
+
+install:
+  account_types: [k8s]                   # the scan runs as a Job in the cluster, through the agent
+  # A scan sends thousands of requests and starts a Job: only on accounts whose changes run without asking.
+  non_production_only: true
+
+integrations:
+  - id: tracker
+    types: [github, gitlab, jira]
+    access: write
+    required: false
+    why: Opens a ticket for each new Critical or High finding. Without it, findings are only listed on this page, and a person opens tickets from there.
+
+settings:
+  targets:
+    type: string
+    multiline: true
+    title: Apps to scan
+    description: "One per line: a Service as namespace/service, or namespace/service:port to pick a port (the first TCP port otherwise); or a host the cluster serves, such as shop.staging.example.com - a host of one of its Ingresses or a LoadBalancer Service's address, scanned at https://host (http only when its Ingress has no TLS). Other hosts and wildcard hosts are refused, and so are system namespaces, the agent's own namespace and the Kubernetes API Service. `#` comments and blank lines are ignored."
+    required: true
+  rate_per_second:
+    type: number
+    title: Requests a second
+    description: How fast a scan sends requests to one app, from 1 to 50. At 15 a scan takes about 7 minutes.
+    default: 15
+  extra_routes:
+    type: string
+    multiline: true
+    title: Routes to request
+    description: "Routes the scan requests once each, signed out, to see whether they answer: one per line as namespace/service /path, or host /path. Routes from the app's OpenAPI or Swagger spec are requested too, when it serves one."
+    default: ""
+  skip_routes:
+    type: string
+    multiline: true
+    title: Routes never to request
+    description: "One per line as namespace/service /path or host /path, for a route that does something on a GET."
+    default: ""
+  tracker_project:
+    type: string
+    title: Ticket project
+    description: "Where tickets for new Critical and High findings go: owner/name for GitHub or GitLab, or a Jira project key. Choose a private one: a ticket describes a hole that is still open. Leave empty to open no tickets."
+    default: ""
+  report_channel:
+    type: channel
+    title: Report channel
+    description: Where a run posts what changed (new, worse and fixed findings). Choose a private channel. Nothing is posted when nothing changed, and runs by hand never post.
+    required: false
+
+report:
+  channel: report_channel
+
+output:                                  # summary, evidence and runs are built in
+  verdict: { enum: [found, clean, scanning, partial, no_scope] }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [exposure, misconfiguration, exposed_panel] }
+      required: [target, check]
+  skipped:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        reason: { type: string }
+      required: [target, reason]
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [exposure, misconfiguration, exposed_panel] }
+        severity: { enum: [warning, critical] }
+        title: { type: string }
+        detail: { type: string }
+        fix: { type: string }
+        link: { type: string }
+        next: { enum: [ticket, review] }  # review: link is its ticket
+      required: [target, check, severity, title, detail, fix, next]
+  scans:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        state: { enum: [started, running, collected, already_running, unreachable, refused, failed] }
+        job: { type: string }
+        outcome: { type: string }
+      required: [target, state]
+
+# One finding per app and kind of problem (target namespace/service, or the host), re-reported every run until a
+# scan no longer finds it. Every app a collected scan covered lists all three checks, so a fixed problem closes.
+# An app whose scan could not run or reach it is a gap, never clean.
+findings:
+  checked_field: checked
+  skipped_field: skipped
+  findings_field: findings
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count.
+  max_tokens_per_run: 200000
+  max_runs_per_day: 6
+  timeout: 15m                           # it never waits for a scan: results come in on the next run

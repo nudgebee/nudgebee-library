@@ -1,0 +1,4 @@
+name: A person asks for a new scan; it collects what has finished and starts a scan of each app with none running
+trigger: fixtures/manual-rescan.json
+expect:
+  runs: [collect_scans, start_scan]

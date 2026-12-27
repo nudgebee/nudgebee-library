@@ -1,0 +1,5 @@
+name: First daily run; no scan has run yet, so it collects nothing and starts a scan of every listed app
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: scanning
+  runs: [collect_scans, start_scan]

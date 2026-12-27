@@ -1,0 +1,551 @@
+# Starts a signed-out scan of one Service, or of one public host the cluster serves, as a Kubernetes Job and
+# returns at once. Change tier (it creates a
+# Job), so the step needs the agent's script write account (runner.scriptPods.allowWrite) and the install is
+# limited to non-production accounts. The Job runs the public Nuclei image with no service account token,
+# 600Mi-1Gi memory, a 15-minute deadline and GET or HEAD requests only, and is removed 26 hours after it ends.
+# collect_scans reads its result, in a later run.
+#
+# The script checks the target first and starts nothing when it is refused: an ExternalName Service, one
+# with no selector, kubernetes in default, a system namespace or the agent's own. A Service with no ready
+# pod is reported unreachable without a Job. A host is scanned only if the cluster itself shows it is served
+# here: a host of an Ingress, or the address of a LoadBalancer Service, outside system namespaces and the
+# agent's own. A wildcard host is never scanned. Every input reaches the script through the environment.
+summary: Start a signed-out scan of one Service or Ingress host; read its result later with collect_scans.
+slug: app_scan__start_scan
+name: "Start an app scan"
+description: "Checks one Service, or one host of the cluster's Ingresses or load balancers, and starts a Job that scans it signed out, with GET and HEAD requests only. Answers started, already_running, unreachable or refused at once; collect_scans reads the result."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: namespace, type: string, required: false, description: "Namespace of the Service, from the targets setting; empty for a host" }
+    - { id: service, type: string, required: false, description: "Name of the Service, from the targets setting; empty for a host" }
+    - { id: host, type: string, required: false, description: "A host of one of the cluster's Ingresses, or a LoadBalancer Service's address, instead of a Service" }
+    - { id: port, type: string, required: false, description: "Service port to scan; the first TCP port when empty. Not for a host" }
+    - { id: rate_per_second, type: string, required: false, description: "Requests a second, 1 to 50; the rate_per_second setting" }
+    - { id: extra_routes, type: string, required: false, description: "Routes to request once signed out, one per line, each starting with /" }
+    - { id: skip_routes, type: string, required: false, description: "Routes never to request, one per line" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: start
+      type: scripting.run_script
+      params:
+        language: bash
+        executor_type: agent
+        allow_cluster_changes: true
+        parser_type: json
+        env:
+          NB_NAMESPACE: "{{ Inputs.namespace | default('') }}"
+          NB_SERVICE: "{{ Inputs.service | default('') }}"
+          NB_HOST: "{{ Inputs.host | default('') }}"
+          NB_PORT: "{{ Inputs.port | default('') }}"
+          NB_RATE: "{{ Inputs.rate_per_second | default('') }}"
+          NB_EXTRA: "{{ Inputs.extra_routes | default('') }}"
+          NB_SKIP: "{{ Inputs.skip_routes | default('') }}"
+        script: |
+          {% raw %}
+          set -u
+          IMAGE=projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb
+          NB_HOST=$(printf '%s' "$NB_HOST" | tr 'A-Z' 'a-z' | sed 's/\.$//')
+          if [ -n "$NB_HOST" ]; then TNAME="$NB_HOST"; else TNAME="$NB_NAMESPACE/$NB_SERVICE"; fi
+          out() { jq -cn "$@"; exit 0; }
+          refuse() { out --arg r "$1" --arg t "$TNAME" '{status:"refused", target:$t, reason:$r}'; }
+          dns_label() { printf '%s' "$1" | grep -qE '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'; }
+          # System namespaces and the agent's own are never scanned, as a Service or behind an Ingress.
+          system_ns() { case "$1" in kube-*|openshift*|nudgebee-agent|"$AGENT_NS") return 0 ;; esac; return 1; }
+
+          AGENT_NS=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace 2>/dev/null || true)
+          [ -n "$AGENT_NS" ] || refuse "could not tell which namespace the agent runs in"
+          RATE=${NB_RATE:-15}
+          printf '%s' "$RATE" | grep -qE '^[0-9]+$' && [ "$RATE" -ge 1 ] && [ "$RATE" -le 50 ] || refuse "rate_per_second must be 1 to 50"
+          ROUTE_RE='^/[A-Za-z0-9._~%/:@!$&()*+,;=-]*$'
+          for list in "$NB_EXTRA" "$NB_SKIP"; do
+            n=0
+            while IFS= read -r r; do
+              [ -z "$r" ] && continue
+              n=$((n + 1))
+              [ "${r:0:513}" = "$r" ] && printf '%s' "$r" | grep -qE "$ROUTE_RE" || refuse "a route must be a path that starts with /, with no spaces or query"
+            done <<< "$list"
+            [ "$n" -le 100 ] || refuse "at most 100 routes in each list"
+          done
+
+          FALLBACK=""
+          if [ -n "$NB_HOST" ]; then
+            # A host: only one the cluster itself serves, read live, never a typed-in URL.
+            [ -z "$NB_NAMESPACE$NB_SERVICE$NB_PORT" ] || refuse "give a host or a namespace and service, not both"
+            case "$NB_HOST" in *'*'*) refuse "wildcard hosts are not scanned" ;; esac
+            printf '%s' "$NB_HOST" | grep -qE '^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$' && [ "${#NB_HOST}" -le 253 ] || refuse "host is not a valid host name or IPv4 address"
+            ING=$(kubectl get ingress --all-namespaces -o json 2>/tmp/ing.err) || refuse "could not read the cluster's Ingresses: $(head -c 300 /tmp/ing.err)"
+            LBS=$(kubectl get service --all-namespaces -o json 2>/tmp/lb.err) || refuse "could not read the cluster's Services: $(head -c 300 /tmp/lb.err)"
+            # namespace<TAB>host<TAB>tls for every Ingress host and load balancer address.
+            { jq -r '.items[] | .metadata.namespace as $ns | ((.spec.rules[]?.host // empty | [$ns, ., "no"]), (.spec.tls[]?.hosts[]? | [$ns, ., "tls"])) | @tsv' <<< "$ING"
+              jq -r '.items[] | select(.spec.type == "LoadBalancer") | .metadata.namespace as $ns | .status.loadBalancer.ingress[]? | (.hostname // .ip // empty) | [$ns, ., "no"] | @tsv' <<< "$LBS"
+            } > /tmp/hosts.all
+            FOUND=no; TLS=no; ONLY_SYSTEM=no
+            while IFS="$(printf '\t')" read -r ns h t; do
+              h=$(printf '%s' "$h" | tr 'A-Z' 'a-z' | sed 's/\.$//')
+              [ "$h" = "$NB_HOST" ] || continue
+              if system_ns "$ns"; then ONLY_SYSTEM=yes; continue; fi
+              FOUND=yes
+              [ "$t" = tls ] && TLS=yes
+            done < /tmp/hosts.all
+            [ "$FOUND" = yes ] || { [ "$ONLY_SYSTEM" = yes ] && refuse "the host is served only from a system namespace or the agent's own"; refuse "the host is not an Ingress host or load balancer address in this cluster"; }
+            TARGET="https://$NB_HOST"
+            # https first; http only when no Ingress has TLS for the host.
+            [ "$TLS" = yes ] || FALLBACK="http://$NB_HOST"
+            HASH=$(printf '%s' "$NB_HOST" | sha256sum | cut -c1-40)
+            SEL="app.kubernetes.io/managed-by=nudgebee-app-scan,nudgebee.com/app-scan-host=$HASH"
+            TLABELS=$(jq -cn --arg h "$HASH" '{"nudgebee.com/app-scan-host": $h}')
+            SHORT=$(printf '%s' "$NB_HOST" | tr '.' '-' | cut -c1-40 | sed 's/-*$//')
+          else
+            dns_label "$NB_NAMESPACE" || refuse "namespace is not a valid name"
+            dns_label "$NB_SERVICE" || refuse "service is not a valid name"
+            system_ns "$NB_NAMESPACE" && refuse "system namespaces are not scanned"
+            [ "$NB_NAMESPACE/$NB_SERVICE" = "default/kubernetes" ] && refuse "the Kubernetes API Service is not scanned"
+            # The Service, read live.
+            SVC=$(kubectl get service "$NB_SERVICE" -n "$NB_NAMESPACE" -o json 2>/tmp/svc.err) || refuse "service not found: $(head -c 300 /tmp/svc.err)"
+            [ "$(jq -r '.spec.type // ""' <<< "$SVC")" = "ExternalName" ] && refuse "an ExternalName Service points outside the cluster"
+            [ "$(jq -r '(.spec.selector // {}) | length' <<< "$SVC")" -gt 0 ] || refuse "a Service with no selector is not scanned"
+            if [ -n "$NB_PORT" ]; then
+              PORT_JSON=$(jq -c --arg p "$NB_PORT" '[.spec.ports[] | select((.protocol // "TCP") == "TCP" and ((.port | tostring) == $p or .name == $p))][0] // empty' <<< "$SVC")
+              [ -n "$PORT_JSON" ] || refuse "the Service has no TCP port $NB_PORT"
+            else
+              PORT_JSON=$(jq -c '[.spec.ports[] | select((.protocol // "TCP") == "TCP")][0] // empty' <<< "$SVC")
+              [ -n "$PORT_JSON" ] || refuse "the Service has no TCP port"
+            fi
+            PORT=$(jq -r '.port' <<< "$PORT_JSON")
+            SCHEME=http
+            if [ "$PORT" = 443 ] || jq -e '((.name // "") + " " + (.appProtocol // "")) | ascii_downcase | contains("https")' <<< "$PORT_JSON" > /dev/null; then SCHEME=https; fi
+            TARGET="$SCHEME://$NB_SERVICE.$NB_NAMESPACE.svc.cluster.local:$PORT"
+
+            # No ready pod: unreachable, never clean, and no Job.
+            READY=$(kubectl get endpoints "$NB_SERVICE" -n "$NB_NAMESPACE" -o json 2>/dev/null | jq '[.subsets[]?.addresses[]?] | length' 2>/dev/null || echo 0)
+            [ "${READY:-0}" -gt 0 ] || out --arg t "$TNAME" --arg u "$TARGET" '{status:"unreachable", target:$t, url:$u, reason:"the Service has no ready pod"}'
+            SEL="app.kubernetes.io/managed-by=nudgebee-app-scan,nudgebee.com/app-scan-namespace=$NB_NAMESPACE,nudgebee.com/app-scan-service=$NB_SERVICE"
+            TLABELS=$(jq -cn --arg n "$NB_NAMESPACE" --arg s "$NB_SERVICE" '{"nudgebee.com/app-scan-namespace": $n, "nudgebee.com/app-scan-service": $s}')
+            SHORT=$(printf '%s' "$NB_SERVICE" | cut -c1-40 | sed 's/-*$//')
+          fi
+
+          RUNNING=$(kubectl get jobs -n "$AGENT_NS" -l "$SEL" -o json | jq -r '[.items[] | select((.status.active // 0) > 0 or ((.status.succeeded // 0) == 0 and (.status.failed // 0) == 0))][0].metadata.name // empty')
+          [ -n "$RUNNING" ] && out --arg t "$TNAME" --arg j "$RUNNING" --arg n "$AGENT_NS" '{status:"already_running", target:$t, job:$j, job_namespace:$n}'
+
+          NAME="app-scan-$SHORT-$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+          cat > /tmp/wrapper.sh <<'NB_WRAPPER_END'
+          set -u
+          export HOME=/tmp
+          # No caller writes to stdin, and Nuclei reads targets from it when it is open.
+          exec < /dev/null
+          W=/tmp/nb-app-scan
+          mkdir -p "$W"
+          START=$(date +%s)
+          T="$NB_TARGET"
+          # -nmhe: a few slow replies must not make Nuclei skip the rest of the templates for the host; the
+          # reachability probe has already shown it answers, and the time limit still holds.
+          PIN="-duc -ni -fhr -or -ot -jsonl -silent -nc -system-resolvers -nmhe -rl $NB_RATE"
+          TPL=/tmp/nuclei-templates
+          elapsed() { echo $(( $(date +%s) - START )); }
+          finish() { echo "NB_APP_SCAN_RESULT $* url=$T elapsed=$(elapsed)"; exit 0; }
+          # Findings lose the curl command, the raw request and response, query strings and extracted values,
+          # so nothing the app answered reaches the log. Spec and route probes keep their extracted values:
+          # route paths, status codes and content types.
+          strip_raw() { sed -E -e 's/,?"(curl-command|request|response)":"([^"\\]|\\.)*"//g' -e 's/("(matched-at|url)":"[^"?]*)\?([^"\\]|\\.)*"/\1"/g' -e 's/^\{,/{/'; }
+          strip_all() { sed -E -e 's/,?"(curl-command|request|response)":"([^"\\]|\\.)*"//g' -e 's/("(matched-at|url)":"[^"?]*)\?([^"\\]|\\.)*"/\1"/g' -e 's/,?"extracted-results":\[([^]"]|"([^"\\]|\\.)*")*\]//g' -e 's/^\{,/{/'; }
+
+          cat > "$W/probe.yaml" <<'EOF'
+          id: nb-probe
+          info:
+            name: reachability probe
+            author: nudgebee
+            severity: info
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}/"
+              matchers:
+                - type: dsl
+                  dsl:
+                    - "status_code > 0"
+              extractors:
+                - type: dsl
+                  dsl:
+                    - status_code
+          EOF
+          cat > "$W/route.yaml" <<'EOF'
+          id: nb-route
+          info:
+            name: signed-out route
+            author: nudgebee
+            severity: info
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}"
+              matchers:
+                - type: dsl
+                  dsl:
+                    - "status_code > 0"
+              extractors:
+                - type: dsl
+                  dsl:
+                    - status_code
+                - type: dsl
+                  dsl:
+                    - content_type
+          EOF
+          cat > "$W/spec.yaml" <<'EOF'
+          id: nb-spec
+          info:
+            name: api spec
+            author: nudgebee
+            severity: info
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}/openapi.json"
+                - "{{BaseURL}}/swagger.json"
+                - "{{BaseURL}}/v3/api-docs"
+                - "{{BaseURL}}/api-docs"
+                - "{{BaseURL}}/swagger.yaml"
+              stop-at-first-match: true
+              matchers-condition: and
+              matchers:
+                - type: status
+                  status:
+                    - 200
+                - type: regex
+                  part: body
+                  regex:
+                    - "[\"']?(openapi|swagger)[\"']?[ \\t]*:"
+              extractors:
+                - type: json
+                  json:
+                    - ".paths | keys[]"
+                - type: regex
+                  part: body
+                  group: 1
+                  regex:
+                    - "(?m)^  [\"']?(/[^\"'\\s:]*)[\"']?:\\s*$"
+          EOF
+          cat > "$W/dirlist.yaml" <<'EOF'
+          id: nb-dir-listing
+          info:
+            name: Directory listing open
+            author: nudgebee
+            severity: medium
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}"
+              matchers-condition: and
+              matchers:
+                - type: status
+                  status:
+                    - 200
+                - type: regex
+                  part: body
+                  regex:
+                    - "(?i)<title>[^<]{0,40}(index of|directory listing|listing directory)"
+                    - "(?i)<h1>[^<]{0,20}index of /"
+                  condition: or
+              # The listing's links, as paths, so its files are requested too. No other part of the reply is kept.
+              extractors:
+                - type: regex
+                  part: body
+                  group: 1
+                  regex:
+                    - "href=\"([^\"?#:]{1,200})\""
+          EOF
+          cat > "$W/backup.yaml" <<'EOF'
+          id: nb-backup-file
+          info:
+            name: Backup or editor copy of a file served
+            author: nudgebee
+            severity: medium
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}.bak"
+                - "{{BaseURL}}~"
+                - "{{BaseURL}}.old"
+                - "{{BaseURL}}.orig"
+                - "{{BaseURL}}.swp"
+              matchers:
+                - type: dsl
+                  dsl:
+                    - "status_code == 200 && len(body) > 0 && !contains(tolower(content_type), 'text/html')"
+          EOF
+          cat > "$W/cors.yaml" <<'EOF'
+          id: nb-cors-reflect
+          info:
+            name: CORS allows any origin with credentials
+            author: nudgebee
+            severity: medium
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}"
+              headers:
+                Origin: "null"
+              matchers:
+                - type: dsl
+                  dsl:
+                    - "contains(tolower(header), 'access-control-allow-origin: null') && contains(tolower(header), 'access-control-allow-credentials: true')"
+          EOF
+          # Only the name of the error type is kept (the matcher name); the reply never reaches the log.
+          cat > "$W/error.yaml" <<'EOF'
+          id: nb-error-disclosure
+          info:
+            name: Error reply shows a stack trace or framework error page
+            author: nudgebee
+            severity: low
+          http:
+            - method: GET
+              path:
+                - "{{BaseURL}}"
+              stop-at-first-match: true
+              matchers:
+                - type: regex
+                  name: node-stack-trace
+                  part: body
+                  regex:
+                    - "at [^<\\n()]{1,200} \\([^<\\n()]{1,300}:[0-9]+:[0-9]+\\)"
+                - type: regex
+                  name: python-traceback
+                  part: body
+                  regex:
+                    - "Traceback \\(most recent call last\\)"
+                - type: regex
+                  name: java-stack-trace
+                  part: body
+                  regex:
+                    - "at [A-Za-z_$][A-Za-z0-9_$.]*\\([A-Za-z0-9_$]+\\.java:[0-9]+\\)"
+                    - "java\\.lang\\.[A-Za-z]+Exception"
+                - type: word
+                  name: spring-whitelabel-page
+                  part: body
+                  words:
+                    - "Whitelabel Error Page"
+                - type: regex
+                  name: dotnet-error-page
+                  part: body
+                  regex:
+                    - "Server Error in '[^']*' Application"
+                    - "System\\.[A-Za-z.]+Exception"
+                - type: regex
+                  name: php-error
+                  part: body
+                  regex:
+                    - "<b>(Fatal error|Parse error|Warning)</b>:"
+                - type: word
+                  name: django-debug-page
+                  part: body
+                  words:
+                    - "DEBUG = True"
+                - type: word
+                  name: rails-error-page
+                  part: body
+                  words:
+                    - "ActionController::RoutingError"
+                - type: regex
+                  name: go-panic
+                  part: body
+                  regex:
+                    - "goroutine [0-9]+ \\[running\\]"
+          EOF
+
+          # Prints every template that sends a method other than GET or HEAD (a method: field, or the request
+          # line of a raw request), or that may send to a host other than the target: an @Host override, a
+          # literal URL or a literal Host header outside info:. Such templates take a secret found in the app to
+          # its provider's API to check it. A value that is not a literal GET, HEAD or placeholder counts
+          # against the template: the filter fails closed.
+          cat > "$W/filter.awk" <<'EOF'
+          FNR == 1 { inreq = 1 }
+          { line = $0 }
+          /^[A-Za-z_-]+:/ { inreq = (line !~ /^info:/) }
+          inreq && (line ~ /@[Hh]ost:/ || line ~ /https?:\/\/[^{]/ || line ~ /^[ \t]*[Hh]ost:[ \t]*[^{ \t]/) { print FILENAME }
+          match(line, /^[ \t-]*method:[ \t]*/) {
+          	v = toupper(substr(line, RSTART + RLENGTH)); gsub(/["' \t\r]/, "", v)
+          	if (v != "GET" && v != "HEAD") print FILENAME
+          }
+          match(line, /^[ \t]*[A-Za-z{}]+[ \t]+[^ \t]+[ \t]+HTTP\/[0-9.]+/) {
+          	v = toupper($1); gsub(/["'|]/, "", v)
+          	if (v != "GET" && v != "HEAD") print FILENAME
+          }
+          EOF
+
+          # Reachability first: no HTTP answer means unreachable, never clean.
+          timeout 60 nuclei -u "$T" -t "$W/probe.yaml" $PIN -timeout 10 > "$W/probe.out" 2>/dev/null
+          if ! grep -q '"template-id":"nb-probe"' "$W/probe.out" && [ -n "${NB_FALLBACK:-}" ]; then
+          	# A host with no TLS on its Ingress: plain http when https gives no answer.
+          	T="$NB_FALLBACK"
+          	timeout 60 nuclei -u "$T" -t "$W/probe.yaml" $PIN -timeout 10 > "$W/probe.out" 2>/dev/null
+          fi
+          grep -q '"template-id":"nb-probe"' "$W/probe.out" || finish probe=failed
+          PS=$(sed -n 's/.*"extracted-results":\["\([0-9]*\)".*/\1/p' "$W/probe.out" | head -n 1)
+
+          # Templates, then every one that sends a method other than GET or HEAD, or elsewhere, is excluded.
+          timeout 180 nuclei -ut -nc > /dev/null 2>&1 || finish probe=ok probe_status=$PS templates=unavailable
+          DIRS=""
+          for d in http/exposures http/misconfiguration http/exposed-panels http/technologies; do [ -d "$TPL/$d" ] && DIRS="$DIRS $TPL/$d"; done
+          [ -n "$DIRS" ] || finish probe=ok probe_status=$PS templates=unavailable
+          find $DIRS -type f -name '*.yaml' > "$W/all"
+          # The filter fails closed: if it cannot read every template, nothing is scanned.
+          xargs awk -f "$W/filter.awk" < "$W/all" > "$W/exclude.raw" || finish probe=ok probe_status=$PS templates=filter_failed
+          sort -u "$W/exclude.raw" > "$W/exclude"
+          NT=$(wc -l < "$W/all" | tr -d ' ')
+          NX=$(wc -l < "$W/exclude" | tr -d ' ')
+          ET=""
+          [ "$NX" -gt 0 ] && ET="-et $W/exclude"
+
+          # The app's spec: only its paths are read, never its servers.
+          timeout 60 nuclei -u "$T" -t "$W/spec.yaml" $PIN -timeout 10 2>/dev/null | head -n 1 > "$W/spec.out"
+          strip_raw < "$W/spec.out" | sed 's/^/NB_APP_SCAN_SPEC /'
+
+          # The pre-scan steps end by PRE_END seconds, which leaves the scan of the root URL at least 390 of the 720.
+          PRE_END=330
+          step() { L=$(( PRE_END - $(elapsed) )); [ "$L" -gt "$1" ] && L=$1; [ "$L" -lt 5 ] && L=0; echo "$L"; }
+          SKIPPED=""
+          STATIC_RE='\.(js|mjs|css|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|otf|map|mp4|webm|mp3|wav)$'
+          STATE_RE='(log-?out|sign-?out|log-?off|delete|remove|destroy|reset|unsubscribe|deactivate|revoke|disable|cancel|purge|approve|reject|transfer|checkout|payment)'
+
+          # The crawler: Katana, pinned to a release and checked against its published checksum before it runs.
+          # Same host only, GET only (it fills no forms), links and JavaScript, robots.txt and sitemap.xml, depth 3.
+          KV=1.9.0
+          case "$(uname -m)" in
+          	x86_64|amd64) KA=amd64; KS=143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f ;;
+          	aarch64|arm64) KA=arm64; KS=363fcda8823f246bab8a3ede695dd4432c22dfd2a5a958ce653e28e32e2e13db ;;
+          	*) KA="" ;;
+          esac
+          CRAWL=unavailable
+          : > "$W/crawl.raw"
+          # Only URLs on the target itself are followed, on top of Katana's own same-host scope.
+          SCOPE="^$(printf '%s' "$T" | sed 's/[.[\*^$()+?{|]/\\&/g')(/|\$)"
+          CT=$(step 150)
+          if [ -n "$KA" ] && [ "$CT" -gt 30 ] && timeout 60 wget -q -O "$W/katana.zip" "https://github.com/projectdiscovery/katana/releases/download/v$KV/katana_${KV}_linux_$KA.zip" \
+          	&& (cd "$W" && echo "$KS  katana.zip" | sha256sum -c - > /dev/null 2>&1) && unzip -o -q "$W/katana.zip" katana -d "$W"; then
+          	CT=$(step 150)
+          	timeout "$CT" "$W/katana" -u "$T" -d 3 -jc -kf all -fs fqdn -cs "$SCOPE" -ct "$(( CT - 10 ))s" -rl "$NB_RATE" -c 5 -p 1 -timeout 10 -retry 1 \
+          		-iqp -silent -nc -duc -cos "$STATE_RE" > "$W/crawl.raw" 2>/dev/null
+          	CRAWL=ok
+          fi
+
+          # Every route: the spec's without a path parameter, the crawled ones and the typed-in ones, then less the skipped.
+          # Same host only, no query string or fragment, nothing that looks like it changes state, at most 500.
+          {
+          	grep -oE '"extracted-results":\[("([^"\\]|\\.)*",?)*\]' "$W/spec.out" 2>/dev/null | sed -e 's/^"extracted-results":\["//' -e 's/"\]$//' -e 's/","/\n/g'
+          	sed 's/[?#].*//' "$W/crawl.raw" | awk -v t="$T" 'index($0, t "/") == 1 { print substr($0, length(t) + 1) }'
+          	printf '%s\n' "$NB_EXTRA"
+          } | grep -E '^/[A-Za-z0-9._~%/:@!$&()*+,;=-]*$' | grep -vE '(^|/)\.\.?(/|$)' | grep -viE "$STATE_RE" > "$W/routes.all"
+          NC=$(sed 's/[?#].*//' "$W/crawl.raw" | sort -u | wc -l | tr -d ' ')
+          printf '%s\n' "$NB_SKIP" | grep -v '^$' > "$W/skip" || true
+          if [ -s "$W/skip" ]; then grep -vxF -f "$W/skip" "$W/routes.all" > "$W/routes" || true; else cp "$W/routes.all" "$W/routes"; fi
+          awk '!seen[$0]++' "$W/routes" | head -n 500 > "$W/paths"
+
+          # Each folder of a route, for a directory listing: at most 100. The links of a listing join the routes.
+          awk -F/ '{ p = ""; for (i = 2; i < NF; i++) { p = p "/" $i; print p "/" } }' "$W/paths" | awk '!seen[$0]++' | head -n 100 | sed "s#^#$T#" > "$W/dirs"
+          ND=$(wc -l < "$W/dirs" | tr -d ' ')
+          : > "$W/dirs.out"
+          if [ "$ND" -gt 0 ]; then
+          	L=$(step 45)
+          	if [ "$L" -gt 0 ]; then
+          		timeout "$L" nuclei -l "$W/dirs" -t "$W/dirlist.yaml" $PIN -timeout 10 > "$W/dirs.out" 2>/dev/null
+          		strip_all < "$W/dirs.out" | sed 's/^/NB_APP_SCAN_FINDING /'
+          	else SKIPPED="$SKIPPED,dirs"; fi
+          fi
+          while IFS= read -r line; do
+          	d=$(printf '%s' "$line" | sed -n 's/.*"matched-at":"\([^"]*\)".*/\1/p')
+          	d=${d#"$T"}
+          	printf '%s' "$line" | grep -oE '"extracted-results":\[("([^"\\]|\\.)*",?)*\]' | sed -e 's/^"extracted-results":\["//' -e 's/"\]$//' -e 's/","/\n/g' \
+          		| while IFS= read -r h; do case "$h" in /*) echo "$h" ;; *) echo "$d$h" ;; esac; done
+          done < "$W/dirs.out" | grep -E '^/[A-Za-z0-9._~%/:@!$&()*+,;=-]*$' | grep -vE '(^|/)\.\.?(/|$)' | grep -viE "$STATE_RE" | head -n 200 > "$W/listed"
+          if [ -s "$W/skip" ]; then grep -vxF -f "$W/skip" "$W/listed" > "$W/listed.ok" || true; else cp "$W/listed" "$W/listed.ok"; fi
+          cat "$W/paths" "$W/listed.ok" | awk '!seen[$0]++' | head -n 500 > "$W/paths.all"
+          sed "s#^#$T#" "$W/paths.all" > "$W/urls"
+          NR=$(wc -l < "$W/urls" | tr -d ' ')
+          RTO=0
+          if [ "$NR" -gt 0 ]; then
+          	L=$(step 120)
+          	if [ "$L" -gt 0 ]; then
+          		timeout "$L" nuclei -l "$W/urls" -t "$W/route.yaml" $PIN -timeout 10 > "$W/routes.out" 2>/dev/null
+          		RRC=$?
+          		[ "$RRC" -eq 124 ] || [ "$RRC" -eq 143 ] && RTO=1
+          		strip_raw < "$W/routes.out" | sed 's/^/NB_APP_SCAN_ROUTE /'
+          	else SKIPPED="$SKIPPED,routes"; fi
+          fi
+
+          # Headers, cookies and CORS on up to 50 pages, not only the root.
+          { echo "$T/"; grep -vE "$STATIC_RE" "$W/urls"; } | awk '!seen[$0]++' | head -n 50 > "$W/pages"
+          # Backup and editor copies of each file route: at most 60 files, five names each.
+          awk -F/ '$NF ~ /\./' "$W/paths.all" | grep -vE "$STATIC_RE" | head -n 60 | sed "s#^#$T#" > "$W/files"
+          # One made-up path under each API prefix, and under /api and /rest, for an error page: at most 20.
+          { printf '/api\n/rest\n'; awk -F/ '$2 ~ /^(api|rest|v[0-9]+|graphql|services?|backend|internal|ajax|json|rpc)$/ { print "/" $2; if ($3 ~ /^v[0-9]+$/) print "/" $2 "/" $3 }' "$W/paths.all"; } \
+          	| awk '!seen[$0]++' | head -n 20 | sed "s#^#$T#; s#\$#/nb-app-scan-$(date +%s)-not-found#" > "$W/errs"
+          NF=$(wc -l < "$W/files" | tr -d ' '); NE=$(wc -l < "$W/errs" | tr -d ' '); NP=$(wc -l < "$W/pages" | tr -d ' ')
+          check() {
+          	LIST=$1
+          	[ -s "$LIST" ] || return 0
+          	L=$(step "$2")
+          	[ "$L" -gt 0 ] || { SKIPPED="$SKIPPED,$3"; return 0; }
+          	shift 3
+          	timeout "$L" nuclei -l "$LIST" "$@" $PIN -timeout 10 2>/dev/null | strip_all | sed 's/^/NB_APP_SCAN_FINDING /'
+          }
+          check "$W/pages" 60 pages -t "$TPL/http/misconfiguration/http-missing-security-headers.yaml" -t "$TPL/http/misconfiguration/cookies-without-httponly.yaml" -t "$TPL/http/misconfiguration/cookies-without-secure.yaml" -t "$W/cors.yaml"
+          check "$W/files" 60 files -t "$W/backup.yaml"
+          check "$W/errs" 30 errors -t "$W/error.yaml"
+          PRE=$(( NC + NR + NP * 4 + ND + NF * 5 + NE ))
+
+          # The scan, against the root URL only. The whole wrapper ends within 12 minutes, inside the Job's 15.
+          LEFT=$(( 720 - $(elapsed) ))
+          [ "$LEFT" -gt 720 ] && LEFT=720
+          [ "$LEFT" -lt 60 ] && LEFT=60
+          timeout "$LEFT" nuclei -u "$T" -t "$TPL/http/exposures/" -t "$TPL/http/misconfiguration/" -t "$TPL/http/exposed-panels/" -t "$TPL/http/technologies/" -pt http -etags intrusive,dos,fuzz,oast $ET $PIN -stats -si 60 > "$W/scan.out" 2> "$W/scan.err"
+          RC=$?
+          TO=0
+          [ "$RC" -eq 124 ] || [ "$RC" -eq 143 ] && TO=1
+          strip_all < "$W/scan.out" | sed 's/^/NB_APP_SCAN_FINDING /'
+          # -stats prints a JSON line a minute when output is JSONL.
+          REQ=$(grep -o '"requests":"[0-9]*"' "$W/scan.err" | tail -n 1 | tr -dc '0-9')
+          ERRS=$(grep -o '"errors":"[0-9]*"' "$W/scan.err" | tail -n 1 | tr -dc '0-9')
+          REQ=$(( ${REQ:-0} + PRE ))
+          finish probe=ok probe_status=$PS templates=$NT excluded=$NX crawl=$CRAWL crawled=$NC routes=$NR pages=$NP dirs=$ND files=$NF api_prefixes=$NE skipped=${SKIPPED#,} routes_timed_out=$RTO scan_exit=$RC timed_out=$TO requests=$REQ errors=${ERRS:-0}
+          NB_WRAPPER_END
+          WRAPPER=$(cat /tmp/wrapper.sh)
+
+          jq -n --arg name "$NAME" --arg ns "$AGENT_NS" --arg image "$IMAGE" --arg script "$WRAPPER" \
+            --argjson tlabels "$TLABELS" --arg tname "$TNAME" --arg target "$TARGET" --arg fallback "$FALLBACK" --arg rate "$RATE" \
+            --arg extra "$NB_EXTRA" --arg skip "$NB_SKIP" --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+            apiVersion: "batch/v1", kind: "Job",
+            metadata: {
+              name: $name, namespace: $ns,
+              labels: ({"app.kubernetes.io/managed-by": "nudgebee-app-scan"} + $tlabels),
+              annotations: {"nudgebee.com/app-scan-name": $tname, "nudgebee.com/app-scan-target": $target, "nudgebee.com/app-scan-started-at": $started}
+            },
+            spec: {
+              backoffLimit: 0,
+              activeDeadlineSeconds: 900,
+              ttlSecondsAfterFinished: 93600,
+              template: {
+                metadata: {labels: {"app.kubernetes.io/managed-by": "nudgebee-app-scan"}},
+                spec: {
+                  restartPolicy: "Never",
+                  automountServiceAccountToken: false,
+                  enableServiceLinks: false,
+                  containers: [{
+                    name: "scan", image: $image,
+                    command: ["/bin/sh", "-c", $script],
+                    env: [{name: "NB_TARGET", value: $target}, {name: "NB_FALLBACK", value: $fallback}, {name: "NB_RATE", value: $rate}, {name: "NB_EXTRA", value: $extra}, {name: "NB_SKIP", value: $skip}],
+                    resources: {requests: {memory: "600Mi"}, limits: {memory: "1Gi"}},
+                    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+                  }]
+                }
+              }
+            }
+          }' > /tmp/job.json
+          kubectl create -f /tmp/job.json > /tmp/create.out 2>&1 || out --arg t "$TNAME" --arg e "$(head -c 400 /tmp/create.out)" '{status:"failed", target:$t, reason:("the Job was not created: " + $e)}'
+          out --arg t "$TNAME" --arg u "$TARGET" --arg j "$NAME" --arg n "$AGENT_NS" '{status:"started", target:$t, url:$u, job:$j, job_namespace:$n}'
+          {% endraw %}
+      timeout: "2m"
+  output:
+    result: '{{ Tasks.start.output.data.status }}'
+  timeout: "3m"

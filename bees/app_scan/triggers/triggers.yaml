@@ -1,0 +1,11 @@
+# Once a day the task agent collects the scans the last run started, reports what they found, and starts the
+# next ones. A scan takes up to 15 minutes, so its result comes in on the next run. A person can also start a
+# run by hand: it collects what has finished and starts a scan of each app with none running.
+triggers:
+  - name: scan
+    type: schedule
+    params:
+      cron: "0 3 * * *"
+      evidence: "Daily app scan: collect the scans the last run started, then start the next."
+    dedupe: "scan"
+    window: 20h

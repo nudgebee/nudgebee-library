@@ -1,0 +1,201 @@
+# Reads every app scan Job start_scan made in the agent's namespace and answers each one's state and, once it
+# ended, its outcome and findings. Read tier: it runs as the agent's read-only script account and changes
+# nothing; a Job removes itself 26 hours after it ends. A scan that left no result line is crashed and a probe
+# that got no answer is unreachable: neither is ever clean.
+summary: Read the state and results of the app scans start_scan started.
+slug: app_scan__collect_scans
+name: "Collect app scan results"
+description: "Lists the app scan Jobs in the agent's namespace: running, or done with outcome (ok, unreachable, crashed, failed), findings, routes requested signed out and notes. Makes no change."
+version: 1.0.0
+definition:
+  version: "v1"
+  triggers:
+    - type: manual
+  tasks:
+    - id: collect
+      type: scripting.run_script
+      params:
+        language: python
+        executor_type: agent
+        parser_type: json
+        script: |
+          {% raw %}
+          import json, re, subprocess, sys
+          from urllib.parse import urlsplit
+
+          SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4, "unknown": 5}
+          FOLDERS = [("/http/exposures/", "exposure"), ("/http/misconfiguration/", "misconfiguration"),
+                     ("/http/exposed-panels/", "exposed_panel"), ("/http/technologies/", "technology")]
+          OWN = {"nb-dir-listing": "exposure", "nb-backup-file": "exposure", "nb-cors-reflect": "misconfiguration",
+                 "nb-error-disclosure": "misconfiguration"}
+          # A file the crawl found linked, usually in a directory listing, whose name says it is a backup, a key
+          # store or configuration. Specs are left out: they are meant to be read.
+          LISTED = re.compile(r"(\.(bak|old|orig|swp|backup|sql|kdbx|key|pem|env|ya?ml|pyc|log|zip|tar|t?gz|7z)|~)$", re.I)
+          SPEC = re.compile(r"(swagger|openapi|api-docs)", re.I)
+          CAP = 200
+
+          def kubectl(*args):
+              p = subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=60)
+              return p.returncode, p.stdout, p.stderr
+
+          def route_of(url, base):
+              u = urlsplit(url)
+              if not u.netloc:
+                  rest = url[len(base):] if url.startswith(base) else url
+                  return rest if rest.startswith("/") else "/"
+              return u.path or "/"
+
+          def fields(line):
+              out = {}
+              for part in line.split():
+                  if "=" in part:
+                      k, v = part.split("=", 1)
+                      out[k] = v
+              return out
+
+          def num(v):
+              try:
+                  return int(v)
+              except (TypeError, ValueError):
+                  return 0
+
+          def parse(log, base):
+              r = {"outcome": "crashed", "findings": [], "severity_counts": {}, "routes": [], "spec": None,
+                   "notes": [], "findings_dropped": 0}
+              result, seen = None, set()
+              for raw in log.splitlines():
+                  if raw.startswith("NB_APP_SCAN_RESULT "):
+                      result = fields(raw[len("NB_APP_SCAN_RESULT "):])
+                      continue
+                  for prefix in ("NB_APP_SCAN_FINDING ", "NB_APP_SCAN_ROUTE ", "NB_APP_SCAN_SPEC "):
+                      if not raw.startswith(prefix):
+                          continue
+                      try:
+                          j = json.loads(raw[len(prefix):])
+                      except ValueError:
+                          break
+                      url = j.get("matched-at") or j.get("url") or ""
+                      if prefix == "NB_APP_SCAN_FINDING ":
+                          info = j.get("info") or {}
+                          sev = str(info.get("severity") or "unknown").lower()
+                          sev = sev if sev in SEVERITY else "unknown"
+                          path = j.get("template-path") or ""
+                          category = OWN.get(j.get("template-id", "")) or next((c for f, c in FOLDERS if f in path), "other")
+                          f = {"template_id": j.get("template-id", ""), "name": info.get("name", ""), "severity": sev,
+                               "category": category, "matcher_name": j.get("matcher-name", ""), "route": route_of(url, base)}
+                          key = (f["template_id"], f["matcher_name"], f["route"])
+                          if key not in seen:
+                              seen.add(key)
+                              r["findings"].append(f)
+                      elif prefix == "NB_APP_SCAN_ROUTE ":
+                          vals = j.get("extracted-results") or []
+                          status = num(vals[0]) if vals else 0
+                          ctype = vals[1] if len(vals) > 1 else ""
+                          r["routes"].append({"route": route_of(url, base), "status": status, "content_type": ctype,
+                                              "open": 200 <= status < 300})
+                      else:
+                          r["spec"] = {"url": url, "routes": len(j.get("extracted-results") or [])}
+                      break
+              if result is None:
+                  r["notes"].append("the scan left no result line: it crashed or was stopped")
+                  return r
+              if result.get("url"):
+                  r["scanned_url"] = result["url"]
+              listed = {}
+              for x in r["routes"]:
+                  if LISTED.search(x["route"]) and not SPEC.search(x["route"]):
+                      listed.setdefault(x["route"], x["status"])
+              for route, status in sorted(listed.items()):
+                  r["findings"].append({"template_id": "nb-sensitive-file-linked", "severity": "medium" if 200 <= status < 300 else "low",
+                                        "name": "Backup, key or configuration file linked from the app (answered " + str(status) + ")",
+                                        "category": "exposure", "matcher_name": "", "route": route})
+              # One line per info check and matcher, with how many routes showed it, so the same missing
+              # header on fifty pages does not push real findings out.
+              folded, kept = {}, []
+              for f in r["findings"]:
+                  if f["severity"] != "info":
+                      kept.append(f)
+                      continue
+                  k = (f["template_id"], f["matcher_name"])
+                  if k in folded:
+                      folded[k]["routes_count"] += 1
+                  else:
+                      f["routes_count"] = 1
+                      folded[k] = f
+                      kept.append(f)
+              r["findings"] = kept
+              r.update({"crawl": result.get("crawl", ""), "crawled_urls": num(result.get("crawled")),
+                        "routes_requested": num(result.get("routes")), "pages_checked": num(result.get("pages")),
+                        "folders_checked": num(result.get("dirs")), "files_checked": num(result.get("files")),
+                        "api_prefixes_checked": num(result.get("api_prefixes")), "request_errors": num(result.get("errors"))})
+              if result.get("crawl") == "unavailable":
+                  r["notes"].append("the crawler could not be downloaded or did not match its checksum; only fixed paths and listed routes were scanned")
+              if result.get("skipped"):
+                  r["notes"].append("these checks were left out to keep within the time limit: " + result["skipped"].replace(",", ", "))
+              r.update({"probe_status": num(result.get("probe_status")), "templates": num(result.get("templates")),
+                        "excluded_non_get": num(result.get("excluded")), "requests": num(result.get("requests")),
+                        "elapsed_seconds": num(result.get("elapsed"))})
+              if result.get("probe") == "failed":
+                  r["outcome"] = "unreachable"
+                  r["notes"].append("the target gave no HTTP answer")
+              elif result.get("templates") == "unavailable":
+                  r["outcome"] = "failed"
+                  r["notes"].append("the scan templates could not be downloaded")
+              elif result.get("templates") == "filter_failed":
+                  r["outcome"] = "failed"
+                  r["notes"].append("the GET-only template filter failed, so nothing was scanned")
+              elif result.get("scan_exit", "0") != "0" and result.get("timed_out") != "1":
+                  r["outcome"] = "failed"
+                  r["notes"].append("the scanner exited " + result.get("scan_exit", "") + " before it finished")
+              else:
+                  r["outcome"] = "ok"
+                  if result.get("timed_out") == "1":
+                      r["notes"].append("the scan stopped at its 12-minute limit; templates not reached were not run")
+                  if result.get("routes_timed_out") == "1":
+                      r["notes"].append("requesting the routes stopped at its limit; some routes were not requested")
+              r["findings"].sort(key=lambda f: (SEVERITY[f["severity"]], f["template_id"], f["route"]))
+              if len(r["findings"]) > CAP:
+                  r["findings_dropped"] = len(r["findings"]) - CAP
+                  r["findings"] = r["findings"][:CAP]
+              for f in r["findings"]:
+                  r["severity_counts"][f["severity"]] = r["severity_counts"].get(f["severity"], 0) + 1
+              r["routes"] = r["routes"][:CAP]
+              return r
+
+          ns = open("/var/run/secrets/kubernetes.io/serviceaccount/namespace").read().strip()
+          rc, out, err = kubectl("get", "jobs", "-n", ns, "-l", "app.kubernetes.io/managed-by=nudgebee-app-scan", "-o", "json")
+          if rc != 0:
+              print(json.dumps({"error": "could not list the scan Jobs: " + err.strip()[:300], "scans": []}))
+              sys.exit(0)
+          scans = []
+          for job in json.loads(out).get("items", []):
+              meta, st = job.get("metadata", {}), job.get("status", {})
+              labels, ann = meta.get("labels", {}), meta.get("annotations", {})
+              name = ann.get("nudgebee.com/app-scan-name") or (labels.get("nudgebee.com/app-scan-namespace", "") + "/" + labels.get("nudgebee.com/app-scan-service", ""))
+              s = {"job": meta.get("name"), "target": name,
+                   "url": ann.get("nudgebee.com/app-scan-target", ""), "started_at": ann.get("nudgebee.com/app-scan-started-at", "")}
+              done = (st.get("succeeded") or 0) > 0 or (st.get("failed") or 0) > 0
+              if not done:
+                  s["state"] = "running"
+                  scans.append(s)
+                  continue
+              s["state"] = "done"
+              s["finished_at"] = st.get("completionTime") or next((c.get("lastTransitionTime") for c in st.get("conditions", []) if c.get("type") == "Failed"), "")
+              lrc, log, lerr = kubectl("logs", "job/" + s["job"], "-n", ns, "--tail=-1")
+              if lrc != 0:
+                  s.update({"outcome": "crashed", "notes": ["its log could not be read: " + lerr.strip()[:300]]})
+              else:
+                  s.update(parse(log, s["url"]))
+                  # A host scanned over plain http after https gave no answer reports the URL it used.
+                  s["url"] = s.pop("scanned_url", "") or s["url"]
+              reason = next((c.get("reason") for c in st.get("conditions", []) if c.get("type") == "Failed"), "")
+              if reason:
+                  s.setdefault("notes", []).append("the Job failed: " + reason)
+              scans.append(s)
+          scans.sort(key=lambda s: s.get("started_at", ""), reverse=True)
+          print(json.dumps({"agent_namespace": ns, "scans": scans}))
+          {% endraw %}
+      timeout: "2m"
+  output:
+    result: collected
+  timeout: "3m"
