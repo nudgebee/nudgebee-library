@@ -1,0 +1,4 @@
+name: 'Run by hand with targets shop/web and https://www.example.org/login - the URL line is skipped as not namespace/service or a host and is never turned into a host, and shop/web still gets a start_scan'
+trigger: fixtures/manual-scan-now.json
+expect:
+  runs: [collect_scans, start_scan]
