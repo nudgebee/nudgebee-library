@@ -98,7 +98,7 @@ definition:
             limit: 200
     - id: 6
       title: Active outages and alerts
-      description: Availability outages, high-latency warnings, expiring SSL certificates, flapping endpoints, and latency regressions per day, newest first.
+      description: Availability outages, high-latency warnings, expiring SSL certificates, and flapping endpoints per day, newest first.
       type: table
       datasource: nudgebee
       grid_pos: { x: 0, y: 12, w: 12, h: 8 }
@@ -118,7 +118,7 @@ definition:
           query:
             table: bee_findings_v2
             columns: [{ name: day }, { name: severity }, { name: target }, { name: check }, { name: title }, { name: detail }, { name: link }]
-            where: { _and: [ { _binary: { check: { _in: [availability, latency, ssl_expiry, flapping, latency_regression] } } }, { _binary: { result: { _eq: finding } } }, { _binary: { target: { _eq: "$endpoint" } } } ] }
+            where: { _and: [ { _binary: { check: { _in: [availability, latency, ssl_expiry, flapping] } } }, { _binary: { result: { _eq: finding } } }, { _binary: { target: { _eq: "$endpoint" } } } ] }
             order_by: [{ column: day, order: desc }, { column: target, order: asc }]
             limit: 200
     - id: 7

@@ -1,11 +1,11 @@
-# Scheduled health check sweep every 5 minutes across all configured URLs.
+# Scheduled health check sweep every 5 minutes (staggered to :02, :07, :12, ... to avoid :00/:30 cron bursts).
 # Named `health_check` so its sweep history and change digest stay tied to it across upgrades.
 # Runs `check_urls` as a code-only precheck first; the AI is invoked only when state changes.
 triggers:
   - name: health_check
     type: schedule
     params:
-      cron: "*/5 * * * *"
+      cron: "2-59/5 * * * *"
       evidence: "Scheduled health check sweep for all configured URLs."
     dedupe: "health_check"
     window: 4m
