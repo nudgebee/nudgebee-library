@@ -1,7 +1,7 @@
 schema: bee/v1
 name: uptime_monitor                      # canonical: snake_case, fixed forever
 display_name: Uptime Monitor
-version: 0.2.1
+version: 0.2.2
 description: Monitors your configured HTTP/HTTPS URLs, TCP ports, and DNS records every 5 minutes — checking status codes, response latency, optional response keywords, TLS certificate expiration, TCP reachability, and DNS resolution, with confirmation retries and DNS/TCP failure diagnostics. Sends state-change notifications when an endpoint goes down, degrades, or recovers, tracks rolling today/7d/30d uptime and response times on the dashboard, and optionally opens and auto-resolves Nudgebee Events for AI root-cause investigation.
 author: { name: Nudgebee }
 
@@ -122,7 +122,6 @@ findings:
     endpoints_down: { kind: gauge, unit: endpoints }
   rules:
     flapping: { kind: sum_over, metric: incidents_opened, window: 7d, warning: 3, critical_per_day: 3, title: "Endpoint flapping", next: ticket }
-    latency_regression: { kind: baseline, metric: response_time_ms, window: 28d, min_days: 7, change: 0.5, min: 200, title: "Response time slower than usual" }
   outcome:
     label: "Overall 30-day uptime (%)"
     metrics: [uptime_30d_pct]
