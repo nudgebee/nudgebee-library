@@ -12,9 +12,30 @@ long-lived pull request, from setting the whole number. Say "median of the lates
 workloads" in the report.
 
 ## 1. The latest deploy of each workload and when its image first ran
-One `prometheus_execute` call, `instant: true`, `end_time` = the period's end, with `<ns_regex>` and
-`<period>` as in count-deploys and `<period_seconds>` the period's length in seconds (`604800` for 7
-days). `time()` is the query's `end_time`, so the last line keeps images first seen after the period's
+Read each namespace from the source count-deploys counted it from.
+
+**Change events.** One `events_execute` call, copied as written, with `<namespaces>`, `<start>` and
+`<end>` as in count-deploys:
+
+```
+SELECT DISTINCT ON (subject_namespace, subject_name) subject_namespace AS namespace, subject_name AS workload,
+  jsonb_path_query_first(evidences, '$[*] ? (@.type == "diff").data.updated_values[*] ? (@.path like_regex "^spec[.]template[.]spec[.]containers.*[.]image$" && @.old != @.new && @.new like_regex "([:_-][0-9a-f]{7,12}|[0-9a-f]{40})$" && !(@.new like_regex "[:_-][0-9]{7,12}$")).new') #>> '{}' AS image,
+  round(date_part('epoch', min(starts_at))) AS first_ran
+FROM events
+WHERE finding_type = 'configuration_change' AND subject_type IN ('deployment', 'statefulset', 'daemonset') AND subject_namespace IN (<namespaces>)
+  AND starts_at >= '<start>' AND starts_at < '<end>'
+  AND jsonb_path_exists(evidences, '$[*] ? (@.type == "diff").data.updated_values[*] ? (@.path like_regex "^spec[.]template[.]spec[.]containers.*[.]image$" && @.old != @.new && @.new like_regex "([:_-][0-9a-f]{7,12}|[0-9a-f]{40})$" && !(@.new like_regex "[:_-][0-9]{7,12}$"))')
+GROUP BY 1, 2, 3 ORDER BY 1, 2, 4 DESC LIMIT 100
+```
+
+Each row is a workload's newest image and the time (Unix seconds) it was first deployed in the
+period. Keep the 20 rows with the latest `first_ran`. The patterns keep only tags that can name a
+commit (step 2), so a sidecar or a version-tagged image never stands in for a workload's own deploy.
+An image that also ran before the period and was rolled back to can't be told from a new one here.
+
+**Cluster metrics.** One `prometheus_execute` call, `instant: true`, `end_time` = the period's end, with
+`<ns_regex>` and `<period>` as in count-deploys and `<period_seconds>` the period's length in seconds
+(`604800` for 7 days). `time()` is the query's `end_time`, so the last line keeps images first seen after the period's
 first 15 minutes: one already running when the period began is not a deploy. The `image_spec`
 matchers keep only tags that can name a commit (step 2), so a sidecar or a version-tagged image
 never stands in for a workload's own deploy; all-digit tags (dates) are dropped. The inner `topk by`
@@ -33,8 +54,8 @@ topk(20, topk by (namespace, workload) (1, min by (namespace, workload, image_sp
 Each row is an image and the time (Unix seconds, to within 10 minutes) it first ran. A rollback to
 an image that ran before the period is not seen: the row is the newest image first seen in it.
 
-When the metric is missing, read the period's ReplicaSets instead, one call per namespace, with
-`<days>` as in count-deploys step 2:
+**ReplicaSets.** One call per namespace, with `<days>` as in count-deploys step 3. The newest ReplicaSet
+is always kept, so this works for a workload whose deploy count is capped:
 
 ```
 kubectl get rs -n <ns> -o jsonpath='{range .items[*]}{.metadata.creationTimestamp}{" "}{.metadata.ownerReferences[0].name}{" "}{.spec.template.spec.containers[*].image}{"\n"}{end}' | grep -E '^(<days>)' | sort -r | head -200
@@ -59,13 +80,18 @@ Try, in order, and keep the first that has the commit for every later deploy of 
 ## 4. When the change began
 The commit in the tag is often a merge, whose time is when the change was merged, not when the work
 on it started. Read the change's pull request and its first commit:
-- GitHub: `gh api repos/<owner>/<repo>/commits/<sha>/pulls --jq '.[0].number'`, then
+- GitHub: `gh api repos/<owner>/<repo>/commits/<sha>/pulls --jq '[.[] | select(.merged_at != null) | select((.merged_at | fromdateiso8601) <= <first_ran>)] | sort_by([(.merge_commit_sha | startswith("<sha>") | not), .merged_at]) | .[0].number // empty'`, then
   `gh api repos/<owner>/<repo>/pulls/<number>/commits --jq '.[0].commit.author.date | fromdateiso8601'`;
-- GitLab: `glab api "projects/<url-encoded repo>/repository/commits/<sha>/merge_requests" | jq -r '.[0].iid'`,
-  then `glab api "projects/<url-encoded repo>/merge_requests/<iid>/commits" | jq -r '.[-1].created_at | sub("\\.[0-9]+"; "") | sub("[+-]00:00$"; "Z") | fromdateiso8601'`.
+- GitLab: `glab api "projects/<url-encoded repo>/repository/commits/<sha>/merge_requests" | jq -r '[.[] | select(.merged_at != null) | select((.merged_at | sub("[.][0-9]+"; "") | sub("[+-]00:00$"; "Z") | fromdateiso8601) <= <first_ran>)] | sort_by([(((.merge_commit_sha // "") | startswith("<sha>")) or ((.squash_commit_sha // "") | startswith("<sha>")) | not), .merged_at]) | .[0].iid // empty'`,
+  then `glab api "projects/<url-encoded repo>/merge_requests/<iid>/commits" | jq -r '.[-1].created_at | sub("[.][0-9]+"; "") | sub("[+-]00:00$"; "Z") | fromdateiso8601'`.
 
-Send each step's reads for all deploys in one turn. With no pull request (a direct push), use the
-commit's own time: `gh api repos/<owner>/<repo>/commits/<sha> --jq '.commit.author.date | fromdateiso8601'`.
+`<first_ran>` is that deploy's time from step 1, in Unix seconds; for a ReplicaSet's creation time, write
+`("2026-03-02T10:15:00Z" | fromdateiso8601)` in its place. A commit can be in several pull
+requests, and one still open, or merged after the deploy, did not ship it: the filter leaves those out
+and prefers the one whose merge made the commit. Never take a pull request it left out.
+
+Send each step's reads for all deploys in one turn. With an empty answer (a direct push, or no pull
+request merged before the deploy), use the commit's own time: `gh api repos/<owner>/<repo>/commits/<sha> --jq '.commit.author.date | fromdateiso8601'`.
 
 These answer Unix seconds, like the times in step 1, so lead time is one subtraction. Don't use other
 tools to convert dates: the SQL and shell tools refuse arithmetic-only queries.
@@ -76,6 +102,6 @@ tools to convert dates: the SQL and shell tools refuse arithmetic-only queries.
 
 ## 5. Lead time
 For each deploy with a start time: (first run − first commit) / 3600, in hours. Report the median and the
-longest, how many of the deploys read had a commit, and how many came from a pull request. A negative value
-means a clock or matching problem: drop that deploy and list it. With fewer than 3 values, list them
-and report no median.
+longest, how many of the deploys read had a commit, and how many came from a pull request. For a
+negative value from a pull request, use the commit's own time instead; when that is negative too, drop
+the deploy and list it. With fewer than 3 values, list them and report no median.

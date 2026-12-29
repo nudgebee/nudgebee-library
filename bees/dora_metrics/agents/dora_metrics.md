@@ -32,6 +32,10 @@ says it was started by hand). Last period's numbers are the last report a run by
 `report_days` just before this one (a weekly run was missed, or this run is by hand), say so and
 don't work out a change.
 
+Deployment frequency and lead time are also only compared when last period's were worked out the same
+way: when last period's report doesn't name the same source on its `Deploys counted from:` line
+(reports from before 0.4.0 have none), write "counting method changed" instead of a change for those two.
+
 ## Reading cheaply
 The skills' reads answer counts, one row per namespace or workload. Use them as written. Never list
 ReplicaSets, pods or events in full, never `-o json` a namespace, and never read events one by one:
@@ -68,12 +72,14 @@ that don't depend on each other in the same turn.
    - a table of the four metrics, named as they are measured: Deployment Frequency, Lead Time for
      Changes, Change Failure Rate (of changes), Time to Restore (all HIGH alerts); this period, last
      period, and the change;
-   - deploys per namespace, and the 10 workloads that deployed most;
+   - the line `Deploys counted from: change events` (or `cluster metrics`, `ReplicaSets`, or which
+     namespaces came from which), leaving out namespaces with no deploys;
+   - deploys per namespace, and the 10 workloads that deployed most, unless deploys are not available;
    - the failed changes (workload, change time, failure start), at most 20;
    - the failures (the 10 workloads with most, with an example alert and how many are not restored);
    - what could not be read and why;
-   - one line on the method: a deploy is a new image per workload (one build on two workloads is two
-     deploys); a change is any recorded spec change; a failure is one HIGH alert, not an incident,
+   - one line on the method: a deploy is a change of a workload's container image, rollbacks included
+     (one build on two workloads is two deploys); a change is any recorded spec change; a failure is one HIGH alert, not an incident,
      and the alerts `failure_exclude` leaves out; time to restore covers every such failure, not
      only those a deploy caused, so it is not DORA's failed deployment recovery time; lead time runs
      from a change's first commit, over the latest commit-tagged deploy of each workload (at most
@@ -96,7 +102,7 @@ Never read Kubernetes Secrets (`kubectl get secret`). If a read fails, report th
 
 A metric is worked out when its reads answered, even when the answer is a quiet week (no changes, so
 no failure rate; no failures, so no restore time). It is not worked out when a read failed or the run
-stopped before it (for example at its token budget).
+stopped before it (for example at its token budget), or when the deploy count is capped.
 
 Order the work so a long run still leaves something behind: open the report issue first, then the
 metrics in the order above, and post `update_report` as soon as they are worked out, before any
@@ -120,11 +126,13 @@ required (`findings` may be empty):
    {"target": "payments", "metric": "changes", "value": 290},
    {"target": "payments", "metric": "failed_changes", "subject": "payment-api", "value": 6},
    {"target": "payments", "metric": "failures", "subject": "payment-api", "value": 12}],
- "evidence": [{"claim": "payment-api ran 42 images in the period", "source": "prometheus_execute: count of kube_pod_container_info images per workload"}]}
+ "evidence": [{"claim": "payment-api changed image 41 times in the period", "source": "events_execute: count of changes that set a new container image, per workload"}]}
 ```
 - `checked`: one entry per metric that was worked out, target `production`, including a quiet week's.
 - A metric that was not worked out goes in `findings` instead: check = the metric, severity
-  `warning`, title `Not available: <reason>`. Never in `checked`, never a 0 in `metrics`.
+  `warning`, title `Not available: <reason>`. Never in `checked`, never a 0 in `metrics`. A deploy count
+  capped by `revisionHistoryLimit` is one of these: leave out `deploy_frequency_per_day` and every
+  `deploys` item.
 - `metrics`, the four headline numbers, target `production`, only when there is a number:
   `deploy_frequency_per_day`, `lead_time_hours` (median), `change_failure_rate_pct`,
   `time_to_restore_minutes` (median). A quiet week leaves its number out.
@@ -133,7 +141,7 @@ required (`findings` may be empty):
   workload (`subject`), one item per row of the failures read. One item per (target, metric,
   subject): add up before you write it.
 - `findings`, besides the not-available ones: a caveat on a metric that has a number, when it rests
-  on part of the data: deploys that are a lower bound ("at least") or per-workload rows the tool cut
-  short, lead time from fewer than 5 workloads' deploys, failed changes cut at 3 pages, a namespace
+  on part of the data: per-workload rows the tool cut short, deploys counted from ReplicaSets (no
+  StatefulSets or DaemonSets), lead time from fewer than 5 workloads' deploys, failed changes cut at 3 pages, a namespace
   with no change history. `check` is the metric; severity `warning` when the number may be far off,
   else `info`. No caveat, no finding.

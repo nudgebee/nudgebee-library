@@ -5,7 +5,7 @@ definition:
   panels:
     - id: 1
       title: Deploys per day
-      description: Deployment frequency in the latest weekly report. A deploy is a new container image on a production workload.
+      description: Deployment frequency in the latest weekly report. A deploy is a change of a production workload's container image.
       type: stat
       datasource: nudgebee
       grid_pos: { x: 0, y: 0, w: 3, h: 4 }
@@ -65,7 +65,7 @@ definition:
             limit: 500
     - id: 5
       title: Deploys per day, week over week
-      description: One point per weekly report, on the day it ran. A week with no point had no number (see Findings).
+      description: One point per weekly report, on the day it ran. A week with no point had no number (see Findings). Points from before version 0.4.0 of the task agent can be too low.
       type: timeseries
       datasource: nudgebee
       grid_pos: { x: 0, y: 4, w: 6, h: 7 }
@@ -185,7 +185,7 @@ definition:
             limit: 200
     - id: 13
       title: Findings
-      description: Per report day, workloads whose changes keep failing (3 or more failed changes in the week), a metric the report could not work out ("Not available" and why), and a metric that rests on part of the data, such as deploys that are a lower bound.
+      description: Per report day, workloads whose changes keep failing (3 or more failed changes in the week), a metric the report could not work out ("Not available" and why), and a metric that rests on part of the data.
       type: table
       datasource: nudgebee
       grid_pos: { x: 0, y: 34, w: 12, h: 6 }
