@@ -1,0 +1,5 @@
+name: A pull request is opened and auto_review is post - runs review_pr with the default lenses and posts
+trigger: fixtures/opened-post.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]

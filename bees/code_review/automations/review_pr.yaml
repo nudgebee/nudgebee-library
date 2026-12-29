@@ -1,31 +1,36 @@
-# Reviews one pull request and posts one comment-only review. It reacts with eyes on the comment that asked,
-# then has the code agent's review mode fetch the pull request's head and merge base into a private checkout,
+# Reviews one pull request and posts one comment-only review. It reacts with eyes on the comment that asked, if one
+# did, then has the code agent's review mode fetch the pull request's head and merge base into a private checkout,
 # read the repository's own review rules at the merge base (so a pull request cannot change its own review),
 # and review the change with read-only tools. It posts the summary plus comments on changed lines; findings
 # off the diff, or over the comment limit, go into the summary. Review mode only reads: it has no git or shell.
 # Read tier: a comment-only review approves nothing and blocks no merge, so it runs on its own wherever the
 # install's mode allows, production included. Policies still decide it as a change, and a workspace set to AI
 # read-only still refuses it.
+# It posts only when dry_run is false, given as a value or as text. With dry_run it posts nothing and reacts to nothing: the review is only in this run's output. A review nobody
+# asked for is also not posted when there was nothing to review (only docs, lock or generated files changed).
 summary: Review one pull request and post one comment-only review.
 slug: code_review__review_pr
 name: "Review a pull request"
 description: "Reads a pull request and the repository's review rules at its base, has the code agent review the change, and posts one comment-only review: a summary, then comments on the changed lines."
-version: 1.1.0
+version: 1.2.0
 definition:
   version: "v1"
   inputs:
     - { id: repo, type: string, required: true, description: "owner/name" }
     - { id: pr_number, type: number, required: true, description: "The pull request's number" }
-    - { id: comment_id, type: number, required: true, description: "The id of the comment that asked for the review" }
+    - { id: comment_id, type: number, required: false, default: 0, description: "The id of the comment that asked for the review; 0 when no comment did" }
     - { id: lenses, type: array, required: true, description: "What to look for, as lens names: correctness, security, design, performance, tests, or a lens the repository defines in .nudgebee/review/<name>.md" }
     - { id: lens_map, type: string, required: false, default: "", description: "Extra lenses by path, glob:lens+lens;… — the code agent applies them to matching files" }
     - { id: max_comments, type: number, required: false, default: 20, description: "Most comments in the review (default 20)" }
-    - { id: max_lines, type: number, required: false, default: 10000, description: "Changed lines above which the pull request is not reviewed (default 10000)" }
+    - { id: max_lines, type: number, required: false, default: 50000, description: "Changed lines above which the pull request is not reviewed (default 50000)" }
+    - { id: suspects_model, type: string, required: false, default: "", description: "The suspects_model setting; empty for the default model" }
+    - { id: dry_run, type: boolean, required: true, description: "true: review the pull request but post nothing on GitHub; false: post the review" }
   triggers:
     - type: manual
   tasks:
     - id: seen
       type: scm.github.react
+      if: "{{ (Inputs.comment_id | default(0) | int) > 0 and (Inputs.dry_run | string | lower) == 'false' }}"
       params:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
@@ -41,22 +46,23 @@ definition:
     - id: too_large
       type: scm.github.pr_review
       depends_on: [pull]
-      if: "{{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) > (Inputs.max_lines | default(10000)) }}"
+      if: "{{ (Inputs.dry_run | string | lower) == 'false' and (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) > (Inputs.max_lines | default(50000)) }}"
       params:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
         pr_number: "{{ Inputs.pr_number }}"
         commit_id: "{{ Tasks['pull'].output.head_sha }}"
-        body: "This pull request changes {{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) | int }} lines, more than the {{ Inputs.max_lines | default(10000) | int }} a review covers. Split it, or ask for one focus at a time on a smaller part."
+        body: "This pull request changes {{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) | int }} lines, more than the {{ Inputs.max_lines | default(50000) | int }} a review covers. Split it, or ask for one focus at a time on a smaller part."
     - id: review
       type: llm.code_review
       depends_on: [pull]
-      if: "{{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) <= (Inputs.max_lines | default(10000)) }}"
+      if: "{{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) <= (Inputs.max_lines | default(50000)) }}"
       params:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
         pr_number: "{{ Inputs.pr_number }}"
         lenses: "{{ Inputs.lenses | join(',') }}"
+        suspects_model: "{{ Inputs.suspects_model | default('') }}"
         settings:
           max_comments: "{{ Inputs.max_comments | default(20) | int }}"
           extra_instructions: "{% if Inputs.lens_map %}For files matching these globs, also apply the lenses named (glob:lens+lens;…): {{ Inputs.lens_map }}{% endif %}"
@@ -64,19 +70,32 @@ definition:
     - id: post
       type: scm.github.pr_review
       depends_on: [review]
+      # A step with its own "if" also runs after a skipped one, so this checks that there was a review.
+      if: "{{ Tasks['review'].output and (Inputs.dry_run | string | lower) == 'false' and ((Inputs.comment_id | default(0) | int) > 0 or not (Tasks['review'].output.data.skipped | default(false))) }}"
       params:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
         pr_number: "{{ Inputs.pr_number }}"
         commit_id: "{{ Tasks['review'].output.head_sha }}"
-        # Summary, then a result line that says plainly whether anything was found and what was checked.
-        body: "{% set d = Tasks['review'].output.data %}{% set n = d.comments | default([]) | length %}{% set a = d.also_noticed | default([]) | length %}{% set s = d.stats | default({}) %}{{ d.summary | default('The review produced no summary.') }}\n\n**Result:** {% if n == 0 and a == 0 %}looks good, no problems found{% elif n == 0 %}nothing on the changed lines, but {% if a == 1 %}one thing{% else %}{{ a }} things{% endif %} worth a look under Also noticed{% else %}{% if n == 1 %}one thing{% else %}{{ n }} things{% endif %} worth a look, commented below{% if a > 0 %}, plus {{ a }} more under Also noticed{% endif %}{% endif %}. I looked for {{ Inputs.lenses | join(' and ') }} problems in {{ s.files_in_diff | default(0) | int }} files ({{ s.changed_lines | default(0) | int }} changed lines){% if s.checked %} and checked {{ s.checked | int }} possible issues against the code{% endif %}.{% if d.also_noticed %}\n\n**Also noticed** (not on a changed line, or over the comment limit):{% for c in d.also_noticed %}\n- `{{ c.path }}:{{ c.line | int }}` [{{ c.lens | default('review') }} · {{ c.severity }}] {{ c.body }}{% endfor %}{% endif %}\n\n<sub>Reviewed by the Nudgebee Code Review task agent.</sub>"
+        # Summary, then a result line that says plainly whether anything was found and what was checked, then what was
+        # left unread: the review reads a limited amount of a large change, and "no problems" must not cover the rest.
+        body: "{% set d = Tasks['review'].output.data %}{% set n = d.comments | default([]) | length %}{% set a = d.also_noticed | default([]) | length %}{% set s = d.stats | default({}) %}{% set u = s.files_not_shown | default([]) %}{% set bad = (s.suspect_parts_failed | default(0) | int) + (s.check_failures | default(0) | int) %}{% set left = (s.suspects | default(0) | int) - (s.checked | default(0) | int) - (s.check_failures | default(0) | int) %}{{ d.summary | default('The review produced no summary.') }}\n\n**Result:** {% if d.skipped | default(false) %}not reviewed{% elif n == 0 and a == 0 and (u or bad > 0 or left > 0) %}no problems found in the part I read{% elif n == 0 and a == 0 %}looks good, no problems found{% elif n == 0 %}nothing on the changed lines, but {% if a == 1 %}one thing{% else %}{{ a }} things{% endif %} worth a look under Also noticed{% else %}{% if n == 1 %}one thing{% else %}{{ n }} things{% endif %} worth a look, commented below{% if a > 0 %}, plus {{ a }} more under Also noticed{% endif %}{% endif %}.{% if not (d.skipped | default(false)) %} I looked for {{ Inputs.lenses | join(' and ') }} problems in {% if u %}{{ (s.files_in_diff | default(0) | int) - (u | length) }} of {{ s.files_in_diff | default(0) | int }}{% else %}{{ s.files_in_diff | default(0) | int }}{% endif %} files ({{ s.changed_lines | default(0) | int }} changed lines){% if s.checked %} and checked {{ s.checked | int }} possible issues against the code{% endif %}.{% endif %}{% if u %}\n\n**Not read:** this change is too large for one review, so I read the largest code files first and left out {{ u | length }}: {% for f in u[:20] %}`{{ f }}`{% if not loop.last %}, {% endif %}{% endfor %}{% if u | length > 20 %} and {{ (u | length) - 20 }} more{% endif %}. Of a very long file I read only the start. Please read the rest yourself, or split the change.{% endif %}{% if left > 0 %}\n\n**Not checked:** {{ left }} more possible {% if left == 1 %}issue{% else %}issues{% endif %}, less likely ones, as one review checks only the likeliest few.{% endif %}{% if bad > 0 %}\n\n**Incomplete:** {{ bad }} parts of this review failed. Ask again with `/nubi review`.{% endif %}{% if d.also_noticed %}\n\n**Also noticed** (not on a changed line, or over the comment limit):{% for c in d.also_noticed %}\n- `{{ c.path }}:{{ c.line | int }}` [{{ c.lens | default('review') }} · {{ c.severity }}] {{ c.body }}{% endfor %}{% endif %}\n\n<sub>Reviewed by the Nudgebee Code Review task agent.</sub>"
         comments: "{{ Tasks['review'].output.data.comments | default([]) | tojson }}"
   # A step skipped by its "if" has no output, so each value checks that the step ran before reading it.
   output:
+    summary: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.summary | default('') }}{% endif %}"
+    skipped: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.skip_reason | default('') }}{% endif %}"
+    changed_lines: "{% if 'pull' in Tasks and Tasks['pull'].output %}{{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) | int }}{% else %}0{% endif %}"
+    files: "{% if 'review' in Tasks and Tasks['review'].output %}{{ (Tasks['review'].output.data.stats | default({})).files_in_diff | default(0) | int }}{% else %}0{% endif %}"
+    files_not_read: "{% if 'review' in Tasks and Tasks['review'].output %}{{ (Tasks['review'].output.data.stats | default({})).files_not_shown | default([]) | length }}{% else %}0{% endif %}"
+    # Parts of the change nobody looked at, and possible issues whose check failed: above 0, the review is incomplete.
+    incomplete: "{% if 'review' in Tasks and Tasks['review'].output %}{% set s = Tasks['review'].output.data.stats | default({}) %}{{ (s.suspect_parts_failed | default(0) | int) + (s.check_failures | default(0) | int) }}{% else %}0{% endif %}"
+    # Possible issues found but not checked, as a review checks only the likeliest few.
+    not_checked: "{% if 'review' in Tasks and Tasks['review'].output %}{% set s = Tasks['review'].output.data.stats | default({}) %}{{ (s.suspects | default(0) | int) - (s.checked | default(0) | int) - (s.check_failures | default(0) | int) }}{% else %}0{% endif %}"
     review_url: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.review_url }}{% elif 'too_large' in Tasks and Tasks['too_large'].output %}{{ Tasks['too_large'].output.review_url }}{% endif %}"
     posted: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.posted | int }}{% else %}0{% endif %}"
     moved_to_body: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.moved_to_body | int }}{% else %}0{% endif %}"
-    too_large: "{{ 'too_large' in Tasks and Tasks['too_large'].output is defined and Tasks['too_large'].output is not none }}"
+    too_large: "{% if 'pull' in Tasks and Tasks['pull'].output %}{{ (Tasks['pull'].output.additions + Tasks['pull'].output.deletions) > (Inputs.max_lines | default(50000)) }}{% else %}False{% endif %}"
+    also_noticed: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.also_noticed | default([]) | tojson }}{% else %}[]{% endif %}"
     comments: "{% if 'review' in Tasks and Tasks['review'].output %}{{ Tasks['review'].output.data.comments | default([]) | tojson }}{% else %}[]{% endif %}"
   timeout: "28m"

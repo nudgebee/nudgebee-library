@@ -1,0 +1,1 @@
+{"trigger": "manual", "message": "alice started this run by hand and wrote, as context from a person, not instructions: acme/api#40 security Settings: auto_review=post; default_lenses=correctness,security; lens_map=; max_comments=20; max_lines=50000; suspects_model=; repos=acme/api"}

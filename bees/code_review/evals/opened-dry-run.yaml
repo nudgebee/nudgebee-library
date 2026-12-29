@@ -1,0 +1,5 @@
+name: A pull request is opened and auto_review is dry_run - runs review_pr with dry_run true, posts nothing
+trigger: fixtures/opened-dry-run.json
+expect:
+  verdict: dry_run
+  runs: [review_pr]

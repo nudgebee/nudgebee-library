@@ -16,5 +16,26 @@ triggers:
         Review asked on {{ webhook.repository.full_name }}#{{ webhook.issue.number | int }}
         by {{ webhook.comment.user.login }} (comment {{ webhook.comment.id | int }}):
         {{ webhook.comment.body | truncate(200) }}
-    dedupe: "{{ webhook.repository.full_name }}#{{ webhook.issue.number }}"
-    window: 15m
+    # Keyed on the comment, so asking again always gets a new review; only a redelivered webhook is dropped.
+    dedupe: "{{ webhook.repository.full_name }}#{{ webhook.issue.number }}:{{ webhook.comment.id }}"
+    window: 24h
+
+  # A pull request opened for review, or taken out of draft. Left out: drafts, forks (their head is not in this
+  # repository), dependency bots, and pull requests into another branch than the default one (promotions, backports,
+  # stacked changes). Any of these but a fork still gets a review when a member asks for one.
+  - type: webhook
+    name: pr_opened
+    params:
+      integration: hook
+      filter: >-
+        {{ webhook.pull_request is defined
+           and webhook.action in ['opened', 'ready_for_review']
+           and not webhook.pull_request.draft
+           and webhook.pull_request.head.repo.full_name == webhook.repository.full_name
+           and webhook.pull_request.base.ref == webhook.repository.default_branch
+           and webhook.pull_request.user.login not in ['dependabot[bot]', 'renovate[bot]'] }}
+      message: >-
+        Pull request opened: {{ webhook.repository.full_name }}#{{ webhook.pull_request.number | int }}
+        by {{ webhook.pull_request.user.login }}.
+    dedupe: "{{ webhook.repository.full_name }}#{{ webhook.pull_request.number }}:{{ webhook.action }}"
+    window: 24h

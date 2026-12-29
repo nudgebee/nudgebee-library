@@ -1,16 +1,33 @@
 # Code Review
 
-Reviews a GitHub pull request when a member of the repository comments `/nubi review` on it, and posts one
-comment-only review: a summary first, then comments on the changed lines, each tagged with what it is about and
+Reviews a GitHub pull request when it is opened, and again whenever a member of the repository comments
+`/nubi review` on it. It posts one comment-only review: a summary first, then comments on the changed lines, each tagged with what it is about and
 how serious it is (`[security · high]`). It never approves or requests changes.
 
 ## How it works
-1. Someone comments `/nubi review` (or `/nubi review security design`) on a pull request.
-2. The comment gets 👀 within seconds.
+1. A pull request is opened into the default branch, or taken out of draft. Or someone comments `/nubi review` (or
+   `/nubi review security design`) on any pull request; the comment gets 👀 within seconds.
+2. A comment always starts a new review of the pull request as it is now, however recent the last one is. New commits
+   alone don't start one.
 3. The code agent checks the repository out at the pull request's head and reviews the change against its base,
    reading as much surrounding code as it needs. It only reads: it pushes nothing and opens nothing.
 4. One review is posted. A comment on a line outside the change goes into the summary under "Also noticed".
 5. The task agent's dashboard lists every review with its link and comment counts.
+
+## Dry run: see how it does before it posts
+- **For every new pull request:** set **Review pull requests when they are opened** to `dry_run`. Each one is reviewed
+  and listed on the task agent's page with what it found; nothing is posted on GitHub.
+- **For one pull request, also a merged one:** choose **Run now** and write which, e.g. `acme/api#42`. A run by hand is
+  a dry run unless you ask it to post.
+- The full comments are in the output of the run's *Review a pull request* automation.
+- A `/nubi review` comment always gets a posted review.
+
+## Large pull requests
+A review reads up to about 380,000 characters of the change, the largest code files first, then tests, then docs. When
+files are left out, the review lists them under **Not read** and never says the whole change looks good. It also says
+when part of the review failed, and how many possible problems it had no room to check (one review checks 8).
+Of one file it reads about the first 32,000 characters of the change, and it can't tell which files that cut short. Fast models tend to report nothing on large changes: set **Model that looks for
+problems** to a stronger one if large reviews come back empty.
 
 ## What it looks for (lenses)
 - Built in: `correctness`, `security`, `design`, `performance`, `tests`.
@@ -24,14 +41,21 @@ how serious it is (`[security · high]`). It never approves or requests changes.
 1. Install the task agent on an account, or on one environment, and choose your GitHub integration and a
    **Workflow Webhook** integration. On an environment, both must be integrations of that environment.
 2. In GitHub (organization or repository settings → Webhooks), add the Workflow Webhook's URL, content type
-   `application/json`, and select only **Issue comments**.
+   `application/json`, and select **Issue comments** and **Pull requests**. Leave out
+   **Pull requests** to review only when asked.
 3. List the repositories it may review in **Repositories**.
 4. The GitHub integration needs read and write access to pull requests and issues (for the review and the
    reaction).
 
 ## Limits
 - Only members (owner, member, collaborator) can ask. Pull requests from forks are not reviewed yet.
-- Pull requests over **Largest change reviewed** lines (default 10000) get a note instead of a review.
-- One review per pull request per 15 minutes.
+- Not reviewed when opened: drafts, pull requests by Dependabot or Renovate, and those into another branch than the
+  default one. A member can still ask. Changes to only docs, lock or generated files get no review.
+- Pull requests over **Largest change reviewed** lines (default 50000) get a note instead of a review.
+- 200 runs a day, and 20 more started by hand. A pull request opened in a repository that isn't listed, or while
+  **Review pull requests when they are opened** is `off`, uses one too: leave **Pull requests** out of the webhook
+  instead of choosing `off` for long. Reviews run one at a time; one that waits more than 10 minutes for its turn fails, and can be
+  asked for again.
+- A review asked for again doesn't know what the last one said, so it can repeat a comment.
 - GitHub only.
 - Installed on an environment, it goes on one environment only.

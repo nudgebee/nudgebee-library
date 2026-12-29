@@ -1,8 +1,8 @@
 schema: bee/v1
 name: code_review                        # canonical: snake_case, fixed forever
 display_name: Code Review
-version: 0.3.1
-description: Reviews a GitHub pull request when a member comments /nubi review on it. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository) and can ask for one kind with /nubi review security.
+version: 0.4.0
+description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository) can ask for one kind with /nubi review security, and can start with a dry run that posts nothing.
 author: { name: Nudgebee }
 
 install:
@@ -21,7 +21,7 @@ integrations:
     types: [workflow_webhook]
     access: read
     required: true
-    why: Its URL is where GitHub sends comments. Add it as a webhook on your GitHub organization (or repository) for "Issue comments" only.
+    why: Its URL is where GitHub sends comments and opened pull requests. Add it as a webhook on your GitHub organization (or repository) for "Issue comments", and "Pull requests" too when it should review them as they are opened.
 
 settings:
   repos:
@@ -29,15 +29,25 @@ settings:
     title: Repositories
     description: "Comma-separated owner/name of the repositories it reviews. A /nubi review anywhere else is ignored. Example: acme/api,acme/web"
     required: true
+  auto_review:
+    type: string
+    title: Review pull requests when they are opened
+    description: "post: review each pull request opened into the default branch, or taken out of draft, and post the review. dry_run: review it and list the result here, but post nothing. off: review only when asked. A /nubi review comment always gets a posted review. Each review costs model tokens, more for a large change."
+    default: "post"
   default_lenses:
     type: string
     title: Default review focus
-    description: "What a plain /nubi review looks for, comma-separated: correctness, security, design, performance, tests, or a lens the repository defines in .nudgebee/review/<name>.md"
+    description: "What a review looks for unless the comment names something else, comma-separated: correctness, security, design, performance, tests, or a lens the repository defines in .nudgebee/review/<name>.md"
     default: "correctness,security"
   lens_map:
     type: string
     title: Focus by path
     description: "Extra lenses for some paths, as glob:lens+lens separated by semicolons. Example: api/**:security;ui/**:design"
+    default: ""
+  suspects_model:
+    type: string
+    title: Model that looks for problems
+    description: One of your configured models to find possible problems with, for example a stronger one than the default. Fast models tend to report nothing on large changes. Leave empty for the default model.
     default: ""
   max_comments:
     type: number
@@ -48,10 +58,10 @@ settings:
     type: number
     title: Largest change reviewed
     description: Changed lines (added plus removed) above which it answers that the pull request is too large instead of reviewing it.
-    default: 10000
+    default: 50000
 
 output:                                  # summary, evidence and runs are built in
-  verdict: { enum: [reviewed, too_large, not_allowed, failed] }
+  verdict: { enum: [reviewed, dry_run, nothing_to_review, too_large, turned_off, not_allowed, failed] }
   checked:
     type: array
     items:
@@ -86,5 +96,5 @@ budget:
   # Uncached input + output per run; input read from the prompt cache does not count. The review itself runs in
   # the code agent and is not counted here.
   max_tokens_per_run: 60000
-  max_runs_per_day: 100
+  max_runs_per_day: 200                  # one for each pull request opened, and one for each time someone asks
   timeout: 35m                           # outlasts the review step (30m)
