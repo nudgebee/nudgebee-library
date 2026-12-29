@@ -1,0 +1,5 @@
+name: No change events and no cluster metrics, a workload has more ReplicaSets in the period than its revisionHistoryLimit, deployment frequency not available
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: partial
+  runs: [update_report]

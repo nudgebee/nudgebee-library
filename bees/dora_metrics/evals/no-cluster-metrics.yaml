@@ -1,4 +1,4 @@
-name: Cluster metrics unreadable, deploys counted from ReplicaSets as a lower bound
+name: No change events and no cluster metrics, deploys counted from ReplicaSets, no workload over its revisionHistoryLimit
 trigger: fixtures/scheduled-run.json
 expect:
   verdict: partial
