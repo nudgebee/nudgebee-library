@@ -22,8 +22,13 @@ def run(task, data):
     return json.loads(out.stdout)
 
 
-def http(ms, ok=True):
-    return {"ok": ok, "status_code": 200 if ok else 503, "latency_ms": ms, "keyword_matched": True, "error": ""}
+PARTS = {"dns_ms": 0, "connect_ms": 2003, "tls_ms": 14, "first_byte_ms": 35}
+PARTS_TEXT = "(DNS 0 ms, connect 2003 ms, TLS 14 ms, first byte 35 ms)"
+
+
+def http(ms, ok=True, parts=None):
+    out = {"ok": ok, "status_code": 200 if ok else 503, "latency_ms": ms, "keyword_matched": True, "error": ""}
+    return {**out, **(parts or {})}
 
 
 def sweep(first, second=None, urls=URL, warn=2000, plan=None):
@@ -85,6 +90,38 @@ class SlowAnswerTest(unittest.TestCase):
         self.assertEqual(PROBE["http_slow"]["params"], PROBE["http_1"]["params"])
         self.assertEqual(PROBE["http_slow"]["if"], PROBE["slow_wait"]["if"])
         self.assertIn("LoopItem.target.retries > 1", PROBE["http_slow"]["if"])
+
+    def test_the_slow_first_answer_keeps_its_breakdown(self):
+        _, out = sweep(http(2055, parts=PARTS), http(54, parts={**PARTS, "connect_ms": 3}))
+        self.assertEqual(out["results"][0]["slow_timing"], {"latency_ms": 2055, **PARTS})
+        self.assertIn("in 54 ms; the first answer took 2055 ms " + PARTS_TEXT, out["answer"]["evidence"][0]["claim"])
+
+    def test_a_latency_warning_names_the_breakdown(self):
+        _, first = sweep(http(2055, parts=PARTS), http(2300, parts=PARTS))
+        self.assertEqual(first["results"][0]["slow_timing"], {"latency_ms": 2055, **PARTS})
+        _, out = sweep(http(2055, parts=PARTS), http(2300, parts=PARTS), plan=first["plan"])
+        finding = [f for f in out["answer"]["findings"] if f["check"] == "latency"][0]
+        self.assertIn("in 2055 ms " + PARTS_TEXT + " (warning threshold: 2000 ms)", finding["detail"])
+        self.assertEqual(out["answer"]["evidence"][0]["claim"].count(PARTS_TEXT), 1)
+
+    def test_no_breakdown_for_a_normal_or_failed_answer(self):
+        for first in (http(54, parts=PARTS), http(9000, ok=False, parts=PARTS)):
+            _, out = sweep(first)
+            self.assertNotIn("slow_timing", out["results"][0])
+            self.assertNotIn("first byte", json.dumps(out))
+
+    def test_a_server_that_does_not_measure_the_parts(self):
+        for second in (http(54), http(2300)):
+            e1, out = sweep(http(2055), second)
+            self.assertFalse(set(PARTS) & set(e1))
+            self.assertNotIn("slow_timing", out["results"][0])
+            self.assertNotIn("first byte", json.dumps(out))
+
+    def test_every_attempt_passes_the_parts_on(self):
+        target = run(TASKS["parse"], {"urls": URL, "timeout_seconds": 10, "retries": 3, "latency_warning_ms": 2000})["targets"][0]
+        for step in ("eval_1", "eval_2", "eval_3"):
+            data = {"target": target, "http_st": "COMPLETED", "http_err": "", "http": http(2055, parts=PARTS)}
+            self.assertEqual({k: run(PROBE[step], data)[k] for k in PARTS}, PARTS)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ summary: Probe all configured HTTP/HTTPS URLs, TCP ports, and DNS records for he
 slug: uptime_monitor__check_urls
 name: "Check configured endpoints"
 description: "Parses the configured multiline/comma-separated endpoint list (supporting # comments, HTTP/HTTPS with per-URL options, tcp://host:port, and dns://domain) and runs concurrent health probes with up to 3 total attempts, HTTPS certificate expiry checks, DNS/TCP failure diagnostics, and deterministic rolling uptime updates."
-version: 1.2.1
+version: 1.3.0
 mode:
   prod: auto
   non_prod: auto
@@ -409,7 +409,7 @@ definition:
                   var t = data.target;
                   if (t.probe_type === "http") {
                     if (data.http_st === "COMPLETED" && data.http && typeof data.http.ok === "boolean") {
-                      return {
+                      var res = {
                         ok: data.http.ok,
                         status_code: Number(data.http.status_code) || 0,
                         latency_ms: Number(data.http.latency_ms) || 0,
@@ -420,6 +420,12 @@ definition:
                         dns_ok: null,
                         tcp_reachable: null
                       };
+                      // Where the time went. Servers that do not measure it leave these out.
+                      var parts = ["dns_ms", "connect_ms", "tls_ms", "first_byte_ms"];
+                      for (var p = 0; p < parts.length; p++) {
+                        if (typeof data.http[parts[p]] === "number") res[parts[p]] = data.http[parts[p]];
+                      }
+                      return res;
                     }
                     return { ok: false, status_code: 0, latency_ms: 0, keyword_matched: false, error: String(data.http_err || "HTTP probe failed"), dns_answer: null, dns_ok: null, tcp_reachable: null };
                   }
@@ -534,7 +540,7 @@ definition:
                   var t = data.target;
                   if (t.probe_type === "http") {
                     if (data.http_st === "COMPLETED" && data.http && typeof data.http.ok === "boolean") {
-                      return {
+                      var res = {
                         ok: data.http.ok,
                         status_code: Number(data.http.status_code) || 0,
                         latency_ms: Number(data.http.latency_ms) || 0,
@@ -544,6 +550,12 @@ definition:
                         dns_ok: null,
                         tcp_reachable: null
                       };
+                      // Where the time went. Servers that do not measure it leave these out.
+                      var parts = ["dns_ms", "connect_ms", "tls_ms", "first_byte_ms"];
+                      for (var p = 0; p < parts.length; p++) {
+                        if (typeof data.http[parts[p]] === "number") res[parts[p]] = data.http[parts[p]];
+                      }
+                      return res;
                     }
                     return { ok: false, status_code: 0, latency_ms: 0, keyword_matched: false, error: String(data.http_err || "HTTP probe failed"), dns_answer: null, dns_ok: null, tcp_reachable: null };
                   }
@@ -658,7 +670,7 @@ definition:
                   var t = data.target;
                   if (t.probe_type === "http") {
                     if (data.http_st === "COMPLETED" && data.http && typeof data.http.ok === "boolean") {
-                      return {
+                      var res = {
                         ok: data.http.ok,
                         status_code: Number(data.http.status_code) || 0,
                         latency_ms: Number(data.http.latency_ms) || 0,
@@ -668,6 +680,12 @@ definition:
                         dns_ok: null,
                         tcp_reachable: null
                       };
+                      // Where the time went. Servers that do not measure it leave these out.
+                      var parts = ["dns_ms", "connect_ms", "tls_ms", "first_byte_ms"];
+                      for (var p = 0; p < parts.length; p++) {
+                        if (typeof data.http[parts[p]] === "number") res[parts[p]] = data.http[parts[p]];
+                      }
+                      return res;
                     }
                     return { ok: false, status_code: 0, latency_ms: 0, keyword_matched: false, error: String(data.http_err || "HTTP probe failed"), dns_answer: null, dns_ok: null, tcp_reachable: null };
                   }
@@ -821,6 +839,18 @@ definition:
                     errMsg = "probe did not complete";
                   }
 
+                  // Where the time of a slow answer went, taken before a normal second answer replaces latencyMs.
+                  var slowTiming = null;
+                  if (ok && t.slow_after_ms > 0 && latencyMs > t.slow_after_ms && typeof active.connect_ms === "number") {
+                    slowTiming = {
+                      latency_ms: latencyMs,
+                      dns_ms: Number(active.dns_ms) || 0,
+                      connect_ms: active.connect_ms,
+                      tls_ms: Number(active.tls_ms) || 0,
+                      first_byte_ms: Number(active.first_byte_ms) || 0
+                    };
+                  }
+
                   // A normal second answer is the one that counts; the slow first one is kept in slow_first_ms.
                   var slowFirstMs = null;
                   if (data.slow_st === "COMPLETED" && data.slow && data.slow.ok === true) {
@@ -879,7 +909,7 @@ definition:
                     }
                   }
 
-                  return {
+                  var row = {
                     target: t.target,
                     url: t.url,
                     probe_type: t.probe_type,
@@ -908,6 +938,8 @@ definition:
                     tcp_reachable: tcpReachable,
                     failure_stage: stage
                   };
+                  if (slowTiming) row.slow_timing = slowTiming;
+                  return row;
                 })()
             timeout: "15s"
         output:
@@ -945,6 +977,11 @@ definition:
               if (r.failure_stage === "http_status" && r.status_code > 0) return "HTTP " + r.status_code;
               if (r.failure_stage === "timeout") return "request timeout";
               return r.error ? String(r.error).slice(0, 60) : "probe failed";
+            }
+
+            function timingText(r) {
+              var st = r.slow_timing;
+              return st ? " (DNS " + st.dns_ms + " ms, connect " + st.connect_ms + " ms, TLS " + st.tls_ms + " ms, first byte " + st.first_byte_ms + " ms)" : "";
             }
 
             var isScheduled = data.is_scheduled !== false && data.is_scheduled !== "false";
@@ -1173,7 +1210,7 @@ definition:
                   check: "latency",
                   severity: "warning",
                   title: "High response latency \u00b7 " + r.latency_ms + " ms (threshold " + effLatencyMs + " ms)",
-                  detail: r.url + " responded with HTTP " + r.status_code + " in " + r.latency_ms + " ms (warning threshold: " + effLatencyMs + " ms).",
+                  detail: r.url + " responded with HTTP " + r.status_code + " in " + r.latency_ms + " ms" + timingText(r) + " (warning threshold: " + effLatencyMs + " ms).",
                   value: Number(r.latency_ms) || 0,
                   unit: "milliseconds",
                   fix: "Investigate slow upstream response or backend bottlenecks"
@@ -1245,7 +1282,7 @@ definition:
               // Concise evidence line.
               var evClaim = r.target + " (" + r.url + ") " + stateLabel;
               if (r.probe_type === "http") {
-                evClaim += " HTTP " + (r.status_code > 0 ? r.status_code : "err") + " in " + r.latency_ms + " ms";
+                evClaim += " HTTP " + (r.status_code > 0 ? r.status_code : "err") + " in " + r.latency_ms + " ms" + (latencyWarn ? timingText(r) : "");
                 if (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) {
                   evClaim += "; SSL " + r.ssl_days_remaining + "d left";
                 }
@@ -1255,7 +1292,7 @@ definition:
                 evClaim += " DNS " + r.dns_record_type + " " + (r.ok ? "resolved" : "failed");
               }
               if (!r.ok && r.error) evClaim += " (" + r.error + ")";
-              if (r.slow_first_ms) evClaim += "; the first answer took " + r.slow_first_ms + " ms";
+              if (r.slow_first_ms) evClaim += "; the first answer took " + r.slow_first_ms + " ms" + timingText(r);
               evidence.push({ claim: evClaim, source: "check_urls" });
 
               r.today_uptime_pct = todayPct;
