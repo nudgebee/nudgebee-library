@@ -18,7 +18,7 @@ For each endpoint in `check_urls.results`:
 - **DEGRADED**: `ok` is `true`, and either:
   - For HTTP/HTTPS probes (`probe_type == "http"`): compute `effective_latency_warning_ms = result.latency_warning_ms !== null ? result.latency_warning_ms : settings.latency_warning_ms`. If `effective_latency_warning_ms > 0` and `latency_ms > effective_latency_warning_ms`, emit a `latency` finding (`severity: "warning"`, with a concise `fix` such as `"Investigate slow upstream response or backend bottlenecks"`), OR
   - HTTPS certificate check failed (`ssl_valid === false` or `ssl_error != ""`) or `ssl_days_remaining !== null` and `ssl_days_remaining <= ssl_expiry_warning_days` (`ssl_expiry` finding: severity `critical` if expired / `!ssl_valid` / `ssl_days_remaining <= 3`, else `warning`; set `next: "ticket"` and `fix: "Renew and deploy a valid TLS certificate before expiry"` on `ssl_expiry` findings).
-- **UP**: `ok` is `true` and neither latency nor SSL thresholds are breached.
+- **UP**: `ok` is `true` and neither latency nor SSL thresholds are breached. When `slow_first_ms` is set, the first answer was slow and a second one, `latency_ms`, was normal: judge the endpoint by `latency_ms` only.
 
 Every endpoint that was probed gets all applicable checks listed in `checked`:
 - `availability`, `status` (always)
@@ -120,7 +120,7 @@ Use `transition` and `incident` returned by `check_urls` (`opened`, `ongoing`, `
 For every probed endpoint (`target`):
 - `check_up_pct`: `100` if `ok` else `0`
 - `uptime_30d_pct`: `uptime_30d_pct` from `check_urls`
-- `response_time_ms`: `latency_ms` ONLY for HTTP/HTTPS probes (`probe_type == "http"`) when `status_code > 0` (omit for TCP/DNS probes and transport failures so latency charts stay accurate)
+- `response_time_ms`: `slow_first_ms` when it is set, else `latency_ms`, ONLY for HTTP/HTTPS probes (`probe_type == "http"`) when `status_code > 0` (omit for TCP/DNS probes and transport failures so latency charts stay accurate)
 - `checks_total`: `1`
 - `checks_up`: `1` if `ok` else `0`
 - `checks_down`: `0` if `ok` else `1`

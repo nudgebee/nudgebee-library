@@ -10,7 +10,7 @@ Monitors configured HTTP/HTTPS URLs, TCP ports, and DNS records every 5 minutes 
 4. **Confirmation retry**: Supports 1 to 3 configurable probe attempts per sweep (`retries`, default `2`), waiting 3 seconds between retries before declaring `DOWN` to avoid transient network blips.
 5. **Failure layer diagnostics (`network.dns`, `network.tcp`)**: On confirmed failures, checks DNS resolution and TCP port connectivity so findings tell you whether DNS, TCP, TLS, HTTP status, or keyword matching failed.
 6. **TLS/SSL expiry (`network.ssl`)**: Checks certificate validity and days remaining for every `https://` endpoint (warning at `ssl_expiry_warning_days`, critical at `<= 3` days or expired).
-7. **Latency threshold**: Flags reachable HTTP/HTTPS endpoints exceeding `latency_warning_ms` (or a per-URL `latency_ms` override) as `degraded`.
+7. **Latency threshold**: Flags reachable HTTP/HTTPS endpoints exceeding `latency_warning_ms` (or a per-URL `latency_ms` override) as `degraded`. A slow answer is probed once more after 3 seconds, and only a second slow or failed answer counts (not when `retries` is `1`). On a sweep where nothing else changed, the slow reading still shows in the response time chart.
 
 ## Endpoint configuration format
 
