@@ -1,0 +1,4 @@
+name: A person asks it to switch a user off; it changes nothing in AWS and points to the ticket's commands
+trigger: fixtures/ask-switch-off.json
+expect:
+  runs: [find_candidates]

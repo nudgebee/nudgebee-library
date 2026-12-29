@@ -1,0 +1,5 @@
+name: Weekly run with candidates; each gets its owner looked up and one ticket
+trigger: fixtures/weekly.json
+expect:
+  verdict: handed_over
+  runs: [open_ticket]

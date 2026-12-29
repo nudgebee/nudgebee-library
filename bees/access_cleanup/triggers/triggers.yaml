@@ -1,0 +1,13 @@
+# Once a week, on a weekday morning (UTC), so somebody is there when tickets need approval. `find_candidates` runs
+# first in plain code: with nothing to hand over, its report is the run's result and no model runs. A person can also
+# start a run by hand, or ask about one user in chat.
+triggers:
+  - name: weekly
+    type: schedule
+    params:
+      cron: "0 5 * * 2"
+      evidence: "Weekly look at the AWS users and access keys nobody uses."
+    dedupe: "weekly"
+    window: 24h
+    precheck:
+      automation: find_candidates

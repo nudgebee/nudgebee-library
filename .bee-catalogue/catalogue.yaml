@@ -43,3 +43,8 @@ bees:
     version: 0.1.0
     checksum: b159833c2abcef353b638aa07c242952b5e40dfac4c00813a35a50389d360bc4
     tags: [kubernetes, security, app-scan]
+  - name: access_cleanup
+    source: ./bees/access_cleanup
+    version: 0.1.0
+    checksum: 201a518426504b6244b3a6345bd4a60da38f02f455438b39ebf95ad541a48de0
+    tags: [aws, security, access, tickets]
