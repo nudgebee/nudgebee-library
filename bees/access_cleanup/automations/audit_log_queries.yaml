@@ -1,0 +1,62 @@
+# Writes the queries that ask the audit log who made each user, for all of them in one command. No model in it: a
+# model gets the times wrong, and a wrong time looks just like "nobody is in the log". Reads nothing and changes nothing.
+summary: Write the audit log queries for the users to look at, and say whom the log is too young for.
+slug: access_cleanup__audit_log_queries
+name: "Write the audit log queries"
+description: "From the audit log's name and the day each user or key was made, writes one small query for each, for the ten minutes around that time. Says which ones were made before the log starts. Reads nothing itself."
+version: 1.0.0
+mode:
+  prod: auto
+  non_prod: auto
+definition:
+  version: "v1"
+  inputs:
+    - { id: log_group_arn, type: string, required: true, description: "The `group` of the trail, as given" }
+    - { id: log_made, type: string, required: true, description: "The log group's `made`, as given: milliseconds, written as text" }
+    - { id: keeps_days, type: string, required: false, default: "", description: "The log group's `keeps_days`, as given, written as text. Empty when it has none" }
+    - { id: created_events, type: string, required: true, description: "One line CreateUser for every user, with the user's `created` as given, and one more line CreateAccessKey for each unused key, with the key's `created`. Example: CreateUser backup-job 2025-02-11T09:31:00+00:00" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: write
+      type: data.transform
+      params:
+        scriptType: javascript
+        input: >-
+          {"arn": {{ Inputs.log_group_arn | to_json }}, "log_made": {{ Inputs.log_made | to_json }},
+          "keeps": {{ Inputs.keeps_days | default("") | to_json }}, "made": {{ Inputs.created_events | to_json }}}
+        expression: |
+          (function () {
+            var MIN = 60000, DAY = 86400000, now = Date.now(), out = { command: "", not_in_log: [], not_read: [] };
+            function done() { return { json: JSON.stringify(out) }; }
+            function iso(t) { return new Date(t).toISOString().slice(0, 19) + "Z"; }
+            var arn = /^arn:aws[a-z-]*:logs:([a-z0-9-]+):\d*:log-group:([\w.\/#-]+)(:\*)?$/.exec(String(data.arn || "").trim());
+            if (!arn) { out.not_read.push("log_group_arn is not the ARN of a log group: " + String(data.arn).slice(0, 200)); return done(); }
+            var start = Number(data.log_made), keeps = Number(data.keeps);
+            if (!(start > 0)) { out.not_read.push("log_made is not a time in milliseconds: " + String(data.log_made).slice(0, 60)); return done(); }
+            if (keeps > 0) start = Math.max(start, now - keeps * DAY);
+            // Asked only for the key, the log doesn't say who made the user, and "no entry" would be a wrong answer.
+            var lines = String(data.made || "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(function (l) { return l; });
+            function users(event) { return lines.map(function (l) { return l.split(/\s+/); }).filter(function (w) { return w[0] === event && w[1]; }).map(function (w) { return w[1]; }); }
+            var withUser = users("CreateUser"), without = users("CreateAccessKey").filter(function (u, i, all) { return withUser.indexOf(u) < 0 && all.indexOf(u) === i; });
+            if (without.length) {
+              out.not_read.push("Nothing was written yet. Add a line CreateUser with the user's own `created` for " + without.join(", ") + ", keep the other lines, and run this again.");
+              return done();
+            }
+            // The name goes in as its words, without quotes: a model copies quotes with a backslash, which AWS refuses.
+            var commands = [];
+            lines.forEach(function (line) {
+              var m = /^(CreateUser|CreateAccessKey)\s+([\w+=,.@-]+)\s+(\S+)$/.exec(line), at = m ? Date.parse(m[3]) : NaN;
+              if (!(at > 0)) { out.not_read.push(line.slice(0, 200)); return; }
+              if (commands.length >= 30) { out.not_read.push(line + " (more than 30 at once: run this again for it)"); return; }
+              if (at < start) { out.not_in_log.push(m[2] + ": the audit log only goes back to " + iso(start).slice(0, 10) + ", made on " + iso(at).slice(0, 10)); return; }
+              commands.push("aws logs filter-log-events --region " + arn[1] + " --log-group-name " + arn[2] + " --start-time " + iso(at - 5 * MIN) + " --end-time " + iso(at + 5 * MIN) +
+                " --filter-pattern '" + m[1] + " " + m[2].split(/\W+/).filter(function (w) { return w; }).join(" ") + "' --max-items 5 --query 'events[].message' --output text");
+            });
+            out.command = commands.join("; ");
+            return done();
+          })()
+      timeout: "30s"
+  output:
+    result: "{{ Tasks.write.output.data.json }}"
+  timeout: "2m"

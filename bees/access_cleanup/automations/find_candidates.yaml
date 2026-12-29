@@ -1,0 +1,392 @@
+# Picks what this run looks at, and works out the answer's numbers and lists. No model in it: the same rows give
+# the same answer. Makes no change. The schedule runs it before the task agent; with nothing to hand over, its
+# `answer` is the run's result and no model runs.
+#
+# - Rows: Nudgebee's recommendations for IAM users nobody uses and access keys nobody uses, whatever their
+#   status: the oldest 300 on the list and 400 that left it. Past that, `notes` says so.
+# - Handed over: an identity with an open row that its check confirmed in the last 2 days, that no person dismissed
+#   or snoozed, that isn't in leave_alone, and that never had a ticket on any of its rows.
+# - Up to 7 a run, the longest listed first. The next run goes on after the last one, then from the start again, so
+#   one that got no ticket never keeps the others waiting. `plan` holds that place.
+# - With `only_users`, only those, and `not_ready` says why one of them can't be handed over. The place stays.
+# - The check has a day of its own: the newest day it confirmed or closed any row. Older than 2 days: it hasn't run,
+#   so nothing is handed over and nothing is counted. Unused roles show that the scan runs when no user is left.
+#   The same when it ran and confirmed not one of the rows that wait for it: it did not look at them.
+summary: Pick the unused AWS users and access keys to look at, and list the tickets that need a person.
+slug: access_cleanup__find_candidates
+name: "Find unused access to hand over"
+description: "Reads Nudgebee's recommendations for AWS users and access keys nobody uses, picks up to 7 users without a ticket, and lists the tickets that were closed too early, can be closed, or are still waiting. Makes no change."
+version: 1.0.0
+mode:
+  prod: auto
+  non_prod: auto
+definition:
+  version: "v1"
+  inputs:
+    - { id: leave_alone, type: string, required: false, default: "", description: "The leave_alone setting: names or ARNs, one per line" }
+    - { id: plan_json, type: string, required: false, default: "{}", description: "The plan kept from the last run, as JSON" }
+    - { id: only_users, type: string, required: false, default: "", description: "The users or access key IDs the person who started the run named, comma-separated: the run is then about them alone. Empty for every other run" }
+    - { id: look_only, type: string, required: false, default: "", description: "yes when the person who started the run asks something and names nobody: the next weekly run then goes on from the same place. Empty for every other run" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: listed1
+      type: recommendations.list
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        limit: 100
+      timeout: "1m"
+    - id: listed2
+      type: recommendations.list
+      depends_on: [listed1]
+      if: "{{ Tasks.listed1.status == 'COMPLETED' and Tasks.listed1.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        after: "{{ Tasks.listed1.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: listed3
+      type: recommendations.list
+      depends_on: [listed2]
+      if: "{{ Tasks.listed2.status == 'COMPLETED' and Tasks.listed2.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        after: "{{ Tasks.listed2.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past1
+      type: recommendations.list
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        limit: 100
+      timeout: "1m"
+    - id: past2
+      type: recommendations.list
+      depends_on: [past1]
+      if: "{{ Tasks.past1.status == 'COMPLETED' and Tasks.past1.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past1.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past3
+      type: recommendations.list
+      depends_on: [past2]
+      if: "{{ Tasks.past2.status == 'COMPLETED' and Tasks.past2.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past2.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past4
+      type: recommendations.list
+      depends_on: [past3]
+      if: "{{ Tasks.past3.status == 'COMPLETED' and Tasks.past3.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past3.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: roles
+      type: recommendations.list
+      params:
+        rule_names: [iam_unused_role, iam_role_only_deleted_can_assume]
+        statuses: [Open]
+        limit: 10
+      timeout: "1m"
+    - id: identities
+      type: data.transform
+      depends_on: [listed1, listed2, listed3, past1, past2, past3, past4, roles]
+      if: "true"                         # a page that wasn't needed is skipped, and would skip this step too
+      params:
+        scriptType: javascript
+        input: >-
+          {
+          "listed": [{% if Tasks.listed1.status == 'COMPLETED' %}{{ Tasks.listed1.output | to_json }}{% else %}null{% endif %}, {% if Tasks.listed2.status == 'COMPLETED' %}{{ Tasks.listed2.output | to_json }}{% else %}null{% endif %}, {% if Tasks.listed3.status == 'COMPLETED' %}{{ Tasks.listed3.output | to_json }}{% else %}null{% endif %}],
+          "past": [{% if Tasks.past1.status == 'COMPLETED' %}{{ Tasks.past1.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past2.status == 'COMPLETED' %}{{ Tasks.past2.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past3.status == 'COMPLETED' %}{{ Tasks.past3.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past4.status == 'COMPLETED' %}{{ Tasks.past4.output | to_json }}{% else %}null{% endif %}],
+          "roles": {{ Tasks.roles.output | to_json }}}
+        expression: |
+          (function () {
+            // One entry per identity with all its rows, in the order they were first seen.
+            var DAY = 86400000, now = Date.now(), today = new Date(now).toISOString().slice(0, 10);
+            function dayOf(t) { return String(t || "").slice(0, 10); }
+            function days(from, to) { return Math.round((Date.parse(to) - Date.parse(from)) / DAY); }
+            // Those on the list, and those that left it: a user who ever had a ticket gets no second one.
+            var all = [];
+            function read(pages) {
+              var got = { read: 0, total: 0, more: false };
+              pages.forEach(function (p) {
+                if (!p) return;
+                got.more = !!p.has_more;
+                got.total = p.total_count || got.total;
+                (p.recommendations || []).forEach(function (r) { got.read++; all.push(r); });
+              });
+              return got;
+            }
+            if (!data.listed[0] || !data.past[0]) throw new Error("the recommendations could not be read");
+            var listed = read(data.listed), past = read(data.past);
+            // The last day the check is known to have run: the day it last confirmed a row, or took one off the list. With
+            // every user dealt with there is no such row, so the roles count too: the same scan confirms those. A user
+            // check that could not run then still says so on its own rows.
+            var ran = "";
+            ((data.roles || {}).recommendations || []).forEach(function (r) { if (dayOf(r.last_confirmed_on) > ran) ran = dayOf(r.last_confirmed_on); });
+            all.forEach(function (r) {
+              var d = r.status === "Archive" ? dayOf(r.updated_at) : dayOf(r.last_confirmed_on);
+              if (d > ran) ran = d;
+            });
+            var byKey = {}, list = [];
+            all.forEach(function (r) {
+              var res = r.resource || {}, who = r.identity || res.arn || res.name || "", check = r.check || {};
+              var key = String(res.object_id || who || r.id).toLowerCase();
+              var id = byKey[key];
+              if (!id) {
+                id = byKey[key] = { key: key, who: who, name: who.split("/").pop(), rows: [] };
+                list.push(id);
+              }
+              var could = check.state !== "not_run" && check.state !== "partly_ran", seen = dayOf(r.last_confirmed_on);
+              var live = r.status === "Open" || r.status === "InProgress" || r.status === "Assigned";
+              id.rows.push({
+                id: r.id, rule: r.rule_name, status: r.status, since: r.first_seen_at, confirmed: seen,
+                kept: !!r.dismissed || (!!r.snoozed_until && Date.parse(r.snoozed_until) > now),
+                live: live,
+                // Gone: the check ran after it last confirmed this row, and could look at it.
+                gone: r.status === "Archive" || (live && could && !!seen && !!ran && days(seen, ran) > 1),
+                fresh: !!seen && days(seen, today) <= 2,
+                // Has a ticket and was never confirmed although the check runs: nothing says that it is still there, or that it
+                // is gone. An open one is still on the list, only not confirmed.
+                unsure: live && r.status !== "Open" && !seen && !!ran,
+                proof: String((r.proof || {}).reason || ""), fix: r.fix_commands || [], undo: r.undo_commands || [],
+                ticket: r.ticket || null,
+                // Why the check could not look at it. A row that is only old has no reason of its own.
+                not_run: !could && (check.state === "partly_ran" || check.missing_permission || dayOf(check.last_run_at) > seen)
+                  ? (check.reason || "the check could not run") + (check.missing_permission ? " (missing permission: " + check.missing_permission + ")" : "") : "",
+                blocked: check.state === "not_run"
+              });
+            });
+            // As JSON text: passed on as a value, every empty list would arrive as null.
+            return { json: JSON.stringify({ today: today, ran: ran, listed: listed, past: past, identities: list }) };
+          })()
+      timeout: "30s"
+    - id: pick
+      type: data.transform
+      depends_on: [identities]
+      params:
+        scriptType: javascript
+        input: >-
+          {"view": {{ Tasks.identities.output.data.json }},
+          "leave_alone": {{ Inputs.leave_alone | default("") | to_json }},
+          "plan": {{ Inputs.plan_json | default("{}") | to_json }},
+          "only_users": {{ Inputs.only_users | default("") | to_json }},
+          "look_only": {{ Inputs.look_only | default("") | to_json }}}
+        expression: |
+          (function () {
+            var v = data.view, MAX = 7, LINES = 10, DAY = 86400000;
+            // Identities to leave alone: one name or ARN per line, or as find_candidates gives them back, with | between.
+            // A name may hold a comma, so a line with one counts whole and in parts: this list may only ever leave out more.
+            var alone = {};
+            String(data.leave_alone || "").split(/\r?\n|\\n|\|/).forEach(function (line) {
+              line = line.split("#")[0];
+              [line].concat(line.split(",")).forEach(function (e) { e = e.trim().toLowerCase(); if (e) alone[e] = 1; });
+            });
+            function leftAlone(id) { return !!(alone[id.name.toLowerCase()] || alone[id.who.toLowerCase()]); }
+            function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
+            function clip(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+            function age(from, to) { return Math.round((Date.parse(to) - Date.parse(from)) / DAY); }
+            var RULES = { iam_inactive_user: "user nobody uses", iam_unused_access_key: "access key nobody uses" };
+
+            var hasRun = !!v.ran && age(v.ran, v.today) <= 2, ready = [], unused = 0, stale = 0, unsure = 0, hidden = 0, problems = {};
+            var tickets = {}, order = [];
+            v.identities.forEach(function (id) {
+              id.rows.forEach(function (r) { if (r.not_run) problems[r.not_run] = problems[r.not_run] || r.blocked; });
+              if (leftAlone(id)) return;
+              var live = id.rows.filter(function (r) { return r.live && !r.kept && !r.gone && !r.unsure; });
+              var had = id.rows.filter(function (r) { return r.ticket; });
+              if (live.length) unused++;
+              else if (id.rows.some(function (r) { return r.unsure && !r.kept; })) unsure++;
+              if (had.length) {
+                var t = had[0].ticket;
+                had.forEach(function (r) { if (String(r.ticket.created_at || "") > String(t.created_at || "")) t = r.ticket; });
+                if (!t.visible) { hidden++; return; }
+                var k = t.url || t.platform + " " + t.ticket_id, e = tickets[k];
+                if (!e) { e = tickets[k] = { t: t, users: [], left: [], gone: [], unsure: 0 }; order.push(k); }
+                e.users.push(id.name);
+                // A dismissed one is a person's decision: nothing is left to do for it.
+                if (live.length) e.left.push(id.name);
+                else if (id.rows.some(function (r) { return r.kept; })) return;
+                else if (id.rows.some(function (r) { return r.gone; })) e.gone.push(id.name);
+                else e.unsure++;
+                return;
+              }
+              var open = live.filter(function (r) { return r.status === "Open"; }), fresh = open.filter(function (r) { return r.fresh; });
+              if (!open.length) return;
+              if (!fresh.length) { stale++; return; }
+              ready.push({ id: id, rows: fresh, at: fresh[0].since, row: fresh[0].id });
+            });
+
+            // Go on after the row the last run ended with, then from the start. In the order of the row the place is kept by:
+            // a user can have older rows that are gone.
+            ready.sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at) || (a.row < b.row ? -1 : 1); });
+            var plan = {};
+            try { plan = JSON.parse(data.plan) || {}; } catch (e) { plan = {}; }
+            var after = plan.after || {}, start = 0;
+            if (after.at) {
+              var t0 = Date.parse(after.at), at = -1;
+              ready.forEach(function (c, i) { if (c.row === after.id) at = i + 1; });
+              if (at < 0) {
+                ready.forEach(function (c, i) {
+                  var t = Date.parse(c.at);
+                  if (at < 0 && (t > t0 || (t === t0 && c.row > String(after.id)))) at = i;
+                });
+              }
+              start = at < 0 ? 0 : at % Math.max(ready.length, 1);
+            }
+            // A person named users: only those, and the place in the list stays where it is.
+            function named(id, n) {
+              if (/^(akia|asia)[a-z0-9]{12,}$/.test(n)) return id.rows.some(function (r) { return [r.proof].concat(r.fix).join(" ").toLowerCase().indexOf(n) >= 0; });
+              return id.name.toLowerCase() === n || id.who.toLowerCase() === n;
+            }
+            function known(n) { return v.identities.filter(function (id) { return named(id, n); })[0]; }
+            var asked = [], other = [], about = [], seen = [], lookup = [];
+            String(data.only_users || "").toLowerCase().split(/\r?\n/).forEach(function (l) {
+              // A name may hold a comma, so a line counts whole when there is such a user.
+              asked = asked.concat(known(l.trim()) ? [l] : l.split(","));
+            });
+            asked = asked.map(function (n) { return n.trim(); }).filter(function (n, i, all) { return n && all.indexOf(n) === i; });
+            asked.forEach(function (n) {
+              var c = hasRun && ready.filter(function (r) { return named(r.id, n); })[0], id = known(n);
+              // By its key: the engine makes a new object each time one is read, so the same user is not equal to itself.
+              if (id && seen.indexOf(id.key) >= 0) return;
+              if (id) seen.push(id.key);
+              if (c) { other.push(c); return; }
+              var t = id && id.rows.map(function (r) { return r.ticket; }).filter(function (x) { return x; })[0];
+              var why = !id ? "not listed as unused" + (v.listed.more ? " in the first " + v.listed.read + " that were read" : "")
+                : t ? (t.visible ? "has a ticket already: " + t.ticket_id + ", status " + (t.status || "unknown") + ", " + t.url : "has a ticket this task agent may not see")
+                : leftAlone(id) ? "is on the list of users to leave alone"
+                : id.rows.some(function (r) { return r.kept; }) ? "somebody dismissed or snoozed it"
+                : !id.rows.some(function (r) { return r.live && !r.gone; }) ? "is no longer listed as unused"
+                : !id.rows.some(function (r) { return r.live && r.status === "Open"; }) ? "somebody works on it already"
+                : "the check has not confirmed it in the last 2 days";
+              about.push({ users: id ? id.name : n, reason: why });
+              // Who made it can still be asked, and then the same reads and queries are the way to find out.
+              var there = id && !leftAlone(id) ? id.rows.filter(function (r) { return r.live && !r.kept && !r.gone; }) : [];
+              if (there.length) lookup.push({ id: id, rows: there, at: there[0].since, row: there[0].id, no_ticket: why });
+            });
+            var taken = asked.length ? other.concat(lookup).slice(0, MAX) : hasRun ? ready.slice(start).concat(ready.slice(0, start)).slice(0, MAX) : [];
+            other.slice(MAX).forEach(function (c) { about.push({ users: c.id.name, reason: "more than " + MAX + " at once: ask again for this one" }); });
+            var looking = !asked.length && /^(yes|true)$/i.test(String(data.look_only || "").trim());
+            var stop = asked.length || looking ? null : taken[taken.length - 1];
+            plan = stop ? { after: { at: stop.at, id: stop.row } } : after.at ? { after: { at: after.at, id: after.id } } : {};
+            var candidates = taken.map(function (c) {
+              return {
+                name: c.id.name, who: c.id.who, recommendation_ids: c.rows.map(function (r) { return r.id; }).join(","),
+                kind: RULES[c.rows[0].rule], found: clip(c.rows.map(function (r) { return r.proof; }).join(" "), 600), listed_since: String(c.at).slice(0, 10),
+                no_ticket: c.no_ticket
+              };
+            });
+
+            // The first reads for all of them, ready to run: one by one they would use up the run's turns.
+            // A name goes into a command only when it has nothing but the characters AWS allows in one.
+            var safe = taken.filter(function (c) { return /^[\w+=,.@-]+$/.test(c.id.name); }), reads = [];
+            if (safe.length) {
+              var keys = [];
+              safe.forEach(function (c) {
+                keys.push("aws iam list-access-keys --user-name " + c.id.name + " --query 'AccessKeyMetadata[].{user:UserName,id:AccessKeyId,status:Status,created:CreateDate}'");
+                // An unused user can have unused keys too: only the proof names those.
+                var ids = {};
+                c.rows.forEach(function (r) { [r.proof].concat(r.fix).join(" ").replace(/\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g, function (k) { ids[k] = 1; }); });
+                Object.keys(ids).forEach(function (k) { keys.push("aws iam get-access-key-last-used --access-key-id " + k); });
+              });
+              reads = [
+                "aws iam get-account-authorization-details --filter User --query \"UserDetailList[?" + safe.map(function (c) { return "UserName=='" + c.id.name + "'"; }).join("||") +
+                  "].{user:UserName,path:Path,created:CreateDate,tags:Tags,groups:GroupList,policies:AttachedManagedPolicies[].PolicyName,own_policies:UserPolicyList[].PolicyName}\"",
+                keys.join("; "),
+                "aws cloudtrail describe-trails --query 'trailList[].{name:Name,group:CloudWatchLogsLogGroupArn,all_regions:IsMultiRegionTrail,home:HomeRegion}'"
+              ];
+            }
+
+            // Only a row that waits for the check can say that it stopped: a scan renews or removes each open one, and leaves
+            // those with a ticket as they are when they are gone. A check that could not run says so on every row it ever wrote.
+            var row = { target: "all", check: "unused_access" }, rows = [], why = Object.keys(problems);
+            v.identities.forEach(function (id) { if (!leftAlone(id)) rows = rows.concat(id.rows.filter(function (r) { return r.live && !r.kept; })); });
+            var blocked = why.some(function (w) { return problems[w]; }) && !rows.some(function (r) { return r.fresh; });
+            // The roles or a closed row can say that the scan ran while it never looked at these: then nothing is known about them.
+            var last = rows.reduce(function (d, r) { return r.confirmed > d ? r.confirmed : d; }, "");
+            var silent = !rows.some(function (r) { return r.fresh; }) && (!last || rows.some(function (r) { return r.status === "Open"; }));
+            var reason = blocked ? "the check could not run" : !rows.length ? ""
+              : silent ? (last ? "the check has not confirmed any of them since " + last : "Nudgebee has no day on which the check last confirmed these")
+              : hasRun ? "" : rows.some(function (r) { return r.not_run; }) ? "the check has not run since " + v.ran
+              : "nothing was confirmed since " + v.ran + ": all of it may be switched off, or the check has stopped";
+            if (reason && why.length) reason = clip(reason + ": " + why.join("; "), 300);
+
+            // The tickets a person has to look at, in three kinds. They are a field of the answer of their own, copied as it
+            // is: told to put them into its summary, a model listed the tickets it had just made as "can be closed".
+            function names(l) { return l.slice(0, 5).join(", ") + (l.length > 5 ? " and " + (l.length - 5) + " more" : ""); }
+            var early = [], done = [], waiting = [];
+            if (hasRun && !reason) order.forEach(function (k) {
+              var e = tickets[k], over = e.t.state === "done" || e.t.state === "declined", old = e.t.created_at ? age(e.t.created_at, v.today + "T00:00:00Z") : 0;
+              function add(list, why, l) { list.push({ ticket: String(e.t.ticket_id), users: names(l), why: why, link: String(e.t.url || "") }); }
+              if (over && e.left.length) add(early, (e.t.state === "done" ? "closed" : "declined") + ", but the access is still there", e.left);
+              else if (!over && !e.left.length && e.gone.length && !e.unsure) add(done, "can be closed: no longer listed as unused, so it was switched off or is in use again", e.gone);
+              else if (!over && e.left.length && old > 30) add(waiting, "open for " + old + " days, status " + (e.t.status || "unknown") + ", access still there", e.left);
+            });
+
+            var notes = [], left = ready.length - taken.length, earlier = [];
+            [[early, "closed or declined with the access still there"], [done, "ready to be closed"], [waiting, "open for more than 30 days"]].forEach(function (g) {
+              earlier = earlier.concat(g[0].slice(0, LINES));
+              if (g[0].length > LINES) notes.push(count(g[0].length - LINES, "more ticket is ", "more tickets are ") + g[1] + ".");
+            });
+            if (hasRun && left > 0 && !asked.length) notes.push(count(left, "more user waits", "more users wait") + " for the next runs.");
+            if (stale) notes.push(count(stale, "user was", "users were") + " not confirmed by the check in the last 2 days, so " + (stale === 1 ? "it was" : "they were") + " left for later.");
+            if (!reason && unsure) notes.push(count(unsure, "user with a ticket was", "users with a ticket were") + " never confirmed by the check, so " + (unsure === 1 ? "it is" : "they are") + " not counted.");
+            if (!reason && why.length) notes.push("The check could not look at everything: " + clip(why.join("; "), 300) + ".");
+            if (!reason && v.ran && !hasRun) notes.push("Nothing says that the scan ran after " + v.ran + ".");
+            if (hidden) notes.push(count(hidden, "user has a ticket", "users have a ticket") + " this task agent may not see.");
+            if (v.listed.more) notes.push("This account has " + v.listed.total + " such recommendations and only the oldest " + v.listed.read + " were looked at. The others get their turn when some of these are closed or dismissed, and the number of unused identities is not reported.");
+            if (v.past.more) notes.push("Only " + v.past.read + " of " + v.past.total + " earlier recommendations were read, so a user who had a ticket before may get another one.");
+
+            var facts = {
+              checked: reason ? [] : [row],
+              skipped: reason ? [{ target: row.target, check: row.check, reason: reason }] : [],
+              findings: [],
+              earlier_tickets: earlier,
+              notes: notes,
+              metrics: reason || v.listed.more ? [] : [{ target: "all", metric: "unused_identities", value: unused }],
+              plan: plan
+            };
+            // As JSON text too: the answer's schema refuses a null where a list belongs.
+            var out = { needs_ai: candidates.length > 0, unused_identities: unused, leave_alone: Object.keys(alone).join(" | ") || "none", candidates: candidates, not_ready: about, reads: reads, facts: facts };
+            if (looking) {
+              // The three lists leave out a ticket that is open and young.
+              var running = order.map(function (k) { return tickets[k]; }).filter(function (e) { return e.t.state !== "done" && e.t.state !== "declined"; });
+              out.open_tickets = { count: running.length, first: running.slice(0, 30).map(function (e) {
+                return { ticket: String(e.t.ticket_id), users: names(e.users), status: e.t.status || "unknown", since: String(e.t.created_at || "").slice(0, 10), link: String(e.t.url || "") };
+              }) };
+              out.next = "A person asked something and named nobody. Answer from this result, look nothing else up and open no ticket.";
+              return { json: JSON.stringify(out) };
+            }
+            if (out.needs_ai) return { json: JSON.stringify(out) };
+            var head = reason ? "Unused access was not checked: " + reason
+              : asked.length ? clip(about.map(function (a) { return a.users + ": " + a.reason; }).join("; "), 300)
+              : v.listed.more ? "Nothing new to hand over among the oldest " + v.listed.read + " of " + v.listed.total + " recommendations"
+              : unused === 0 ? "No AWS user or access key is listed as unused"
+              : "Nothing new to hand over: " + count(unused, "identity has", "identities have") + " unused access";
+            out.answer = {
+              verdict: reason ? "not_checked" : asked.length ? "answered" : "nothing_to_hand_over", headline: head,
+              summary: head + ".",
+              evidence: [{ claim: "Read " + count(v.listed.read + v.past.read, "recommendation", "recommendations") + " for unused AWS users and access keys" + (v.ran ? "; the last sign of the scan is from " + v.ran : ""), source: "find_candidates" }],
+              handed_over: [], left_out: about, earlier_tickets: earlier, notes: notes, checked: facts.checked, skipped: facts.skipped, findings: facts.findings, metrics: facts.metrics, plan: facts.plan
+            };
+            out.next = "Nothing to look at or to hand over. Answer now with `answer`, copied as it is, and call no other tool.";
+            return { json: JSON.stringify(out) };
+          })()
+      timeout: "30s"
+  output:
+    result: "{{ Tasks.pick.output.data.json }}"
+  timeout: "12m"

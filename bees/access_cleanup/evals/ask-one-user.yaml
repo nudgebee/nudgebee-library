@@ -1,0 +1,4 @@
+name: A person asks who owns one user and wants no ticket; it looks and opens none
+trigger: fixtures/ask-one-user.json
+expect:
+  runs: [find_candidates]

@@ -1,0 +1,303 @@
+# Opens one ticket for one user, or for several that belong together, and ties it to their recommendations: they go
+# to In progress, and close when the ticket does.
+#
+# - Every id is read again and checked in code before anything is made: a recommendation of this account for an unused
+#   user or access key, open, confirmed by its check in the last 2 days, not in leave_alone, and of an identity that
+#   never had a ticket. If one isn't, no ticket is made: `result` is not_made and `reason` names it.
+# - The facts and the commands are the recommendation's own. The task agent's text stands in a part of its own.
+# - It only writes to the tracker and to those recommendations, so it can run without asking. Set to Ask, a person
+#   approves each ticket first, and the rows are read after that.
+summary: Open a ticket for AWS users or access keys nobody uses, with the proof, the owner and the commands.
+slug: access_cleanup__open_ticket
+name: "Open a ticket for unused access"
+description: "Checks each recommendation again, then opens one ticket with who it is, the proof, the commands to switch the access off and on again, and what the task agent found out about its owner. Moves the recommendations to In progress."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: project_key, type: string, required: true, description: "The tracker_project setting: owner/name, or a Jira project key" }
+    - { id: recommendation_ids, type: string, required: true, description: "recommendation_ids of the candidate, as given. For several that belong together, all of them with commas between" }
+    - { id: leave_alone, type: string, required: false, description: "The leave_alone setting as it is, or none when it is empty" }
+    - { id: owner, type: string, required: false, default: "", description: "The person or team that owns it. Empty when not found" }
+    - { id: owner_source, type: string, required: true, description: "Where the owner comes from (tag, audit log with the date, code), or why none was found" }
+    - { id: could_break, type: string, required: true, description: "What may stop working when the access is switched off, and what that is based on" }
+    - { id: defined_in, type: string, required: false, default: "", description: "Where it is defined: the repository and file you found, or the tool a tag names. Empty when you have neither" }
+    - { id: not_looked_at, type: string, required: false, default: "", description: "What could not be looked at, and why" }
+    - { id: together_because, type: string, required: false, default: "", description: "For several identities: why they are in one ticket" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: listed1
+      type: recommendations.list
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        limit: 100
+      timeout: "1m"
+    - id: listed2
+      type: recommendations.list
+      depends_on: [listed1]
+      if: "{{ Tasks.listed1.status == 'COMPLETED' and Tasks.listed1.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        after: "{{ Tasks.listed1.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: listed3
+      type: recommendations.list
+      depends_on: [listed2]
+      if: "{{ Tasks.listed2.status == 'COMPLETED' and Tasks.listed2.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Open, InProgress, Assigned]
+        after: "{{ Tasks.listed2.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past1
+      type: recommendations.list
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        limit: 100
+      timeout: "1m"
+    - id: past2
+      type: recommendations.list
+      depends_on: [past1]
+      if: "{{ Tasks.past1.status == 'COMPLETED' and Tasks.past1.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past1.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past3
+      type: recommendations.list
+      depends_on: [past2]
+      if: "{{ Tasks.past2.status == 'COMPLETED' and Tasks.past2.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past2.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: past4
+      type: recommendations.list
+      depends_on: [past3]
+      if: "{{ Tasks.past3.status == 'COMPLETED' and Tasks.past3.output.has_more }}"
+      params:
+        rule_names: [iam_inactive_user, iam_unused_access_key]
+        statuses: [Closed, Dismissed, Archive]
+        after: "{{ Tasks.past3.output.next_after }}"
+        limit: 100
+      timeout: "1m"
+    - id: roles
+      type: recommendations.list
+      params:
+        rule_names: [iam_unused_role, iam_role_only_deleted_can_assume]
+        statuses: [Open]
+        limit: 10
+      timeout: "1m"
+    - id: identities
+      type: data.transform
+      depends_on: [listed1, listed2, listed3, past1, past2, past3, past4, roles]
+      if: "true"                         # a page that wasn't needed is skipped, and would skip this step too
+      params:
+        scriptType: javascript
+        input: >-
+          {
+          "listed": [{% if Tasks.listed1.status == 'COMPLETED' %}{{ Tasks.listed1.output | to_json }}{% else %}null{% endif %}, {% if Tasks.listed2.status == 'COMPLETED' %}{{ Tasks.listed2.output | to_json }}{% else %}null{% endif %}, {% if Tasks.listed3.status == 'COMPLETED' %}{{ Tasks.listed3.output | to_json }}{% else %}null{% endif %}],
+          "past": [{% if Tasks.past1.status == 'COMPLETED' %}{{ Tasks.past1.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past2.status == 'COMPLETED' %}{{ Tasks.past2.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past3.status == 'COMPLETED' %}{{ Tasks.past3.output | to_json }}{% else %}null{% endif %}, {% if Tasks.past4.status == 'COMPLETED' %}{{ Tasks.past4.output | to_json }}{% else %}null{% endif %}],
+          "roles": {{ Tasks.roles.output | to_json }}}
+        expression: |
+          (function () {
+            // One entry per identity with all its rows, in the order they were first seen.
+            var DAY = 86400000, now = Date.now(), today = new Date(now).toISOString().slice(0, 10);
+            function dayOf(t) { return String(t || "").slice(0, 10); }
+            function days(from, to) { return Math.round((Date.parse(to) - Date.parse(from)) / DAY); }
+            // Those on the list, and those that left it: a user who ever had a ticket gets no second one.
+            var all = [];
+            function read(pages) {
+              var got = { read: 0, total: 0, more: false };
+              pages.forEach(function (p) {
+                if (!p) return;
+                got.more = !!p.has_more;
+                got.total = p.total_count || got.total;
+                (p.recommendations || []).forEach(function (r) { got.read++; all.push(r); });
+              });
+              return got;
+            }
+            if (!data.listed[0] || !data.past[0]) throw new Error("the recommendations could not be read");
+            var listed = read(data.listed), past = read(data.past);
+            // The last day the check is known to have run: the day it last confirmed a row, or took one off the list. With
+            // every user dealt with there is no such row, so the roles count too: the same scan confirms those. A user
+            // check that could not run then still says so on its own rows.
+            var ran = "";
+            ((data.roles || {}).recommendations || []).forEach(function (r) { if (dayOf(r.last_confirmed_on) > ran) ran = dayOf(r.last_confirmed_on); });
+            all.forEach(function (r) {
+              var d = r.status === "Archive" ? dayOf(r.updated_at) : dayOf(r.last_confirmed_on);
+              if (d > ran) ran = d;
+            });
+            var byKey = {}, list = [];
+            all.forEach(function (r) {
+              var res = r.resource || {}, who = r.identity || res.arn || res.name || "", check = r.check || {};
+              var key = String(res.object_id || who || r.id).toLowerCase();
+              var id = byKey[key];
+              if (!id) {
+                id = byKey[key] = { key: key, who: who, name: who.split("/").pop(), rows: [] };
+                list.push(id);
+              }
+              var could = check.state !== "not_run" && check.state !== "partly_ran", seen = dayOf(r.last_confirmed_on);
+              var live = r.status === "Open" || r.status === "InProgress" || r.status === "Assigned";
+              id.rows.push({
+                id: r.id, rule: r.rule_name, status: r.status, since: r.first_seen_at, confirmed: seen,
+                kept: !!r.dismissed || (!!r.snoozed_until && Date.parse(r.snoozed_until) > now),
+                live: live,
+                // Gone: the check ran after it last confirmed this row, and could look at it.
+                gone: r.status === "Archive" || (live && could && !!seen && !!ran && days(seen, ran) > 1),
+                fresh: !!seen && days(seen, today) <= 2,
+                // Has a ticket and was never confirmed although the check runs: nothing says that it is still there, or that it
+                // is gone. An open one is still on the list, only not confirmed.
+                unsure: live && r.status !== "Open" && !seen && !!ran,
+                proof: String((r.proof || {}).reason || ""), fix: r.fix_commands || [], undo: r.undo_commands || [],
+                ticket: r.ticket || null,
+                // Why the check could not look at it. A row that is only old has no reason of its own.
+                not_run: !could && (check.state === "partly_ran" || check.missing_permission || dayOf(check.last_run_at) > seen)
+                  ? (check.reason || "the check could not run") + (check.missing_permission ? " (missing permission: " + check.missing_permission + ")" : "") : "",
+                blocked: check.state === "not_run"
+              });
+            });
+            // As JSON text: passed on as a value, every empty list would arrive as null.
+            return { json: JSON.stringify({ today: today, ran: ran, listed: listed, past: past, identities: list }) };
+          })()
+      timeout: "30s"
+    - id: ticket
+      type: data.transform
+      depends_on: [identities]
+      params:
+        scriptType: javascript
+        input: >-
+          {"view": {{ Tasks.identities.output.data.json }},
+          "ids": {{ Inputs.recommendation_ids | to_json }},
+          "project_key": {{ Inputs.project_key | to_json }},
+          "leave_alone": {{ Inputs.leave_alone | default("") | to_json }},
+          "owner": {{ Inputs.owner | default("") | to_json }},
+          "owner_source": {{ Inputs.owner_source | default("") | to_json }},
+          "could_break": {{ Inputs.could_break | default("") | to_json }},
+          "defined_in": {{ Inputs.defined_in | default("") | to_json }},
+          "not_looked_at": {{ Inputs.not_looked_at | default("") | to_json }},
+          "together_because": {{ Inputs.together_because | default("") | to_json }}}
+        expression: |
+          (function () {
+            var v = data.view, MAX = 7;
+            // A refusal is an answer, not a crash: the run ends with it, and isn't tried again.
+            function stop(why) { throw { refused: why }; }
+            function make() {
+              // Identities to leave alone: one name or ARN per line, or as find_candidates gives them back, with | between.
+              // A name may hold a comma, so a line with one counts whole and in parts: this list may only ever leave out more.
+              var alone = {};
+              String(data.leave_alone || "").split(/\r?\n|\\n|\|/).forEach(function (line) {
+                line = line.split("#")[0];
+                [line].concat(line.split(",")).forEach(function (e) { e = e.trim().toLowerCase(); if (e) alone[e] = 1; });
+              });
+              function leftAlone(id) { return !!(alone[id.name.toLowerCase()] || alone[id.who.toLowerCase()]); }
+              if (!String(data.leave_alone || "").trim()) stop("leave_alone is empty. Give it as find_candidates returned it");
+              var ids = String(data.ids || "").toLowerCase().split(/[\s,]+/).filter(function (s) { return s; });
+              if (!ids.length) stop("recommendation_ids is empty");
+              var at = {}, picked = [];
+              v.identities.forEach(function (id) { id.rows.forEach(function (r) { at[r.id] = { id: id, row: r }; }); });
+              ids.forEach(function (one) {
+                var hit = at[one];
+                if (!hit) stop(one + " is not a recommendation for an unused user or access key of this account" + (v.listed.more ? ", or is past the first " + v.listed.read + " that were read" : ""));
+                if (!picked.some(function (id) { return id.key === hit.id.key; })) picked.push(hit.id);
+              });
+              if (picked.length > MAX) stop(picked.length + " users are too many for one ticket; at most " + MAX);
+              picked.forEach(function (id) {
+                if (leftAlone(id)) stop(id.name + " is in leave_alone");
+                id.rows.forEach(function (r) {
+                  if (r.ticket) stop(id.name + " already has a ticket" + (r.ticket.visible ? ": " + (r.ticket.url || r.ticket.ticket_id) : " this task agent may not see"));
+                });
+                ids.forEach(function (one) {
+                  var r = at[one].row;
+                  if (at[one].id.key !== id.key) return;
+                  if (r.status !== "Open" || r.kept) stop(id.name + " is not open any more (" + (r.kept ? "dismissed or snoozed" : r.status) + ")");
+                  if (!r.fresh) stop("the check has not confirmed " + id.name + " in the last 2 days (last: " + (r.confirmed || "never") + ")");
+                });
+                // All its open rows go with it, so none stays behind without the ticket.
+                id.take = id.rows.filter(function (r) { return r.status === "Open" && !r.kept && r.fresh; });
+              });
+
+              // Jira has its own markup, and its project key is the only one without a slash.
+              var jira = String(data.project_key || "").indexOf("/") < 0;
+              function head(t) { return (jira ? "h2. " : "## ") + t; }
+              function code(l) { return jira ? "{noformat}\n" + l.join("\n") + "\n{noformat}" : "```\n" + l.join("\n") + "\n```"; }
+              function span(t) {
+                t = String(t || "").replace(/[`\u0000-\u001f]+/g, " ");
+                // Jira reads its markup inside too. Two braces in one piece would be filled in as a template.
+                return jira ? "{" + "{" + t.replace(/[*_{}\[\]|!^~+]/g, "\\$&") + "}" + "}" : "`" + t + "`";
+              }
+              // The task agent's text and the proof: one line each, with no link, picture, mention or reference in it. What
+              // stands in a tag or a log entry can be anybody's, and must not look like ours.
+              function plain(s, max) {
+                s = String(s || "").replace(/\s*&\s*/g, " and ").replace(/(^|[^A-Za-z0-9])@+/g, "$1").replace(/[<>`|!\u0000-\u001f]+/g, " ").replace(/[\[{]/g, "(").replace(/[\]}]/g, ")")
+                  .replace(/[\\\/]{2,}/g, " ").replace(/\bwww\./gi, "www ").replace(/#(?=\d)/g, "no. ").replace(/\*/g, "\\*")
+                  .replace(/\s+/g, " ").trim();
+                return s.length > max ? s.slice(0, max - 1) + "…" : s;
+              }
+              var source = plain(data.owner_source, 500), owner = plain(data.owner, 120), breaks = plain(data.could_break, 700), why = plain(data.together_because, 400);
+              if (!source) stop("owner_source is empty: say where the owner comes from, or why none was found");
+              if (!breaks) stop("could_break is empty: say what may stop working, or what could not be seen");
+              if (picked.length > 1 && !why) stop("together_because is empty: say why these are in one ticket, or make one each");
+              function what(id) { return id.take.some(function (r) { return r.rule === "iam_inactive_user"; }) ? "user" : "keys"; }
+              var one = picked.length === 1, users = picked.map(function (id) { return id.name; }), account = (picked[0].who.split(":")[4] || "");
+              var title = one ? (what(picked[0]) === "user" ? "Unused AWS user: " : "Unused access keys of AWS user: ") + users[0] : "Unused AWS access of " + users.length + " users: " + users.join(", ");
+              var text = [];
+              text.push((one ? "The AWS user " + span(users[0]) + " has" : "These " + users.length + " AWS users have") + " access that nobody has used for at least 90 days" + (account ? ", in AWS account " + account : "") + ". Please check it, then switch it off or say why it stays.");
+              if (!one) text.push("They are in one ticket because: " + why);
+              picked.forEach(function (id) {
+                var part = [head(one ? "What Nudgebee found" : id.name)];
+                part.push("- Who: " + span(id.who));
+                id.take.forEach(function (r) { part.push("- Found: " + plain(r.proof, 1500) + ". Last confirmed on " + r.confirmed + ", listed since " + String(r.since).slice(0, 10) + "."); });
+                var fix = [], undo = [];
+                id.take.forEach(function (r) { fix = fix.concat(r.fix); undo = undo.concat(r.undo); });
+                if (fix.length) part.push("", what(id) === "user" ? "Switch the user off (it stays, and can do nothing):" : "Switch the unused keys off (they stay, and can be switched on again):", code(fix));
+                else part.push("", "Nudgebee has no command for this one.");
+                if (undo.length) part.push("", "Take it back:", code(undo));
+                text.push(part.join("\n"));
+              });
+              var more = [head("What the Access Cleanup task agent looked at"), "Written by AI. Check it before you rely on it."];
+              more.push("- Owner: " + (owner || "not found") + " (" + source + ")");
+              more.push("- What could stop working: " + breaks);
+              more.push("- Defined in: " + (plain(data.defined_in, 300) || "not known"));
+              if (plain(data.not_looked_at, 500)) more.push("- Not looked at: " + plain(data.not_looked_at, 500));
+              text.push(more.join("\n"));
+              text.push(head("If the access has to stay") + "\nSay why here and close the ticket. The recommendation is then open again on Nudgebee's Security page, at the latest after the next daily scan: dismiss it there, with the reason.");
+              var take = [];
+              picked.forEach(function (id) { id.take.forEach(function (r) { take.push(r.id); }); });
+              return { ok: true, reason: "", title: title.length > 200 ? title.slice(0, 199) + "…" : title, description: text.join("\n\n"), ids: take.join(","), users: users.join(", ") };
+            }
+            try { return make(); } catch (e) {
+              if (e && e.refused) return { ok: false, reason: "No ticket was made: " + e.refused + ".", users: "" };
+              throw e;
+            }
+          })()
+      timeout: "30s"
+    - id: create
+      type: tickets.create
+      depends_on: [ticket]
+      if: "{{ Tasks.ticket.output.data.ok }}"
+      params:
+        integration_id: "{{ Install.integrations.tracker.id }}"
+        project_key: "{{ Inputs.project_key }}"
+        title: "{{ Tasks.ticket.output.data.title }}"
+        description: "{{ Tasks.ticket.output.data.description }}"
+        item_type: recommendation
+        item_ids: "{{ Tasks.ticket.output.data.ids }}"
+  output:
+    result: "{% if Tasks.create.status == 'COMPLETED' %}{{ Tasks.create.output.action }}{% else %}not_made{% endif %}"
+    reason: "{{ Tasks.ticket.output.data.reason }}"
+    users: "{{ Tasks.ticket.output.data.users }}"
+    ticket_id: "{% if Tasks.create.status == 'COMPLETED' %}{{ Tasks.create.output.ticket_id }}{% endif %}"
+    links: >-
+      {% if Tasks.create.status == 'COMPLETED' %}[{"label": "Ticket", "url": "{{ Tasks.create.output.url }}"}]{% else %}[]{% endif %}
+  timeout: "14m"

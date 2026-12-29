@@ -1,0 +1,144 @@
+schema: bee/v1
+name: access_cleanup                     # canonical: snake_case, fixed forever
+display_name: Access Cleanup
+version: 0.1.0
+description: Once a week, takes the AWS users and access keys that nobody has used for 90 days, finds out who owns each one, and opens a ticket with the proof, the owner, what could stop working, and the commands to switch the access off and on again. It never changes anything in AWS itself.
+author: { name: Nudgebee }
+
+install:
+  account_types: [aws]
+  scope: [account]
+
+integrations:
+  - id: tracker
+    types: [github, gitlab, jira]
+    access: write
+    required: true
+    why: Opens a ticket for each user whose access nobody uses, or one for several that belong together.
+  - id: code
+    types: [github]
+    access: read
+    required: false
+    why: Looks in the repositories you list for where a user is defined and who changed that file last. Without it, the owner comes from tags and the audit log only.
+
+settings:
+  tracker_project:
+    type: string
+    title: Ticket project
+    description: "Where the tickets go: owner/name for GitHub or GitLab, or a Jira project key. Choose a private one: a ticket names an account, a user and its access key IDs."
+    required: true
+  leave_alone:
+    type: string
+    multiline: true
+    title: Users to leave alone
+    description: "One user name or ARN per line, for example the break-glass users. They get no ticket and are not counted. `#` comments and blank lines are ignored."
+    default: ""
+  code_repos:
+    type: string
+    title: Repositories with your AWS setup
+    description: Comma-separated owner/name of the GitHub repositories that define AWS users, such as your Terraform repository. Needs the GitHub integration above. Leave empty to skip the code.
+    default: ""
+
+output:                                  # summary, headline, evidence and runs are built in
+  verdict: { enum: [handed_over, nothing_to_hand_over, partial, not_checked, answered] }
+  handed_over:
+    type: array
+    items:
+      type: object
+      properties:
+        users: { type: string }
+        ticket: { type: string }
+        link: { type: string }
+        owner: { type: string }          # "not found" when nobody could be named
+        owner_source: { type: string }
+      required: [users, ticket, owner, owner_source]
+  left_out:
+    type: array
+    items:
+      type: object
+      properties:
+        users: { type: string }
+        reason: { type: string }
+      required: [users, reason]
+  # The next two come from find_candidates, word for word. No model writes them.
+  earlier_tickets:
+    type: array
+    title: Earlier tickets that need a person
+    items:
+      type: object
+      properties:
+        ticket: { type: string }
+        users: { type: string }
+        why: { type: string }
+        link: { type: string }
+      required: [ticket, users, why, link]
+  notes:
+    type: array
+    title: Also
+    items: { type: string }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [unused_access] }
+      required: [target, check]
+  skipped:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [unused_access] }
+        reason: { type: string }
+      required: [target, reason]
+  # Always empty: each unused user and key is a recommendation on the Security page already.
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [unused_access] }
+        severity: { enum: [info] }
+        title: { type: string }
+      required: [target, check, severity, title]
+  metrics:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        metric: { type: string, enum: [unused_identities] }
+        value: { type: number }
+      required: [target, metric, value]
+  plan:
+    type: object
+
+findings:
+  checked_field: checked
+  skipped_field: skipped
+  findings_field: findings
+  units: [identities]
+  metrics_field: metrics
+  metrics:
+    unused_identities: { kind: gauge, unit: identities }
+  # The one number this task agent owns: how many users still have access nobody uses, with or without a ticket.
+  # It goes down when access is really gone, not when a ticket is opened. Lower is better.
+  outcome:
+    label: Identities with unused access
+    metrics: [unused_identities]
+    target: all
+    period: week
+    direction: down
+
+# Only the place in the list where the next run goes on.
+memory:
+  plan_field: plan
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count.
+  max_tokens_per_run: 300000
+  max_runs_per_day: 4                    # the weekly run, and a few by hand
+  timeout: 25m

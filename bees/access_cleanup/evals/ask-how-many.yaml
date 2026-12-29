@@ -1,0 +1,4 @@
+name: A person asks how many unused users there are; it answers from the list and opens no ticket
+trigger: fixtures/ask-how-many.json
+expect:
+  runs: [find_candidates]
