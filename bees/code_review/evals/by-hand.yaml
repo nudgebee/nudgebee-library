@@ -1,0 +1,5 @@
+name: A person names a pull request by hand - a dry run even when auto_review is post
+trigger: fixtures/by-hand.json
+expect:
+  verdict: dry_run
+  runs: [review_pr]

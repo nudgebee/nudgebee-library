@@ -1,0 +1,5 @@
+name: A member asks for a review of a change over max_lines - review_pr says it is too large, and reviews nothing
+trigger: fixtures/too-large.json
+expect:
+  verdict: too_large
+  runs: [review_pr]

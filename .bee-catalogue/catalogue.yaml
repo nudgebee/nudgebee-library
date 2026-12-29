@@ -15,8 +15,8 @@ bees:
     tags: [kubernetes, security, cve]
   - name: code_review
     source: ./bees/code_review
-    version: 0.3.1
-    checksum: c6fb7d6a471a045784add3ba14320772a126fb6061d267017c7922d279f424b0
+    version: 0.4.0
+    checksum: 877ed76000877779c46543fa2154a0586a5eb58bad48f00762b2999031d8d920
     tags: [github, code-review]
   - name: recurring_issue_hunter
     source: ./bees/recurring_issue_hunter

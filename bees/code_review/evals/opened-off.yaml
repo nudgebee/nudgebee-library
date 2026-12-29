@@ -1,0 +1,5 @@
+name: A pull request is opened and auto_review is off - runs nothing
+trigger: fixtures/opened-off.json
+expect:
+  verdict: turned_off
+  runs: []

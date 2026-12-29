@@ -1,0 +1,5 @@
+name: A pull request in a repository that is not listed - runs nothing
+trigger: fixtures/other-repo.json
+expect:
+  verdict: not_allowed
+  runs: []

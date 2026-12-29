@@ -1,5 +1,5 @@
 title: Code reviews
-description: Pull requests the Code Review task agent reviewed, how many comments each got, and the link to each review. Installed with the task agent.
+description: Pull requests the Code Review task agent reviewed, how many comments each got, and the link to each review. Dry runs, which post nothing, are marked. Installed with the task agent.
 definition:
   time_from: now-30d
   panels:
