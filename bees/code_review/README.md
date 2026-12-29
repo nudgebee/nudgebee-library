@@ -12,11 +12,13 @@ how serious it is (`[security · high]`). It never approves or requests changes.
 3. The code agent checks the repository out at the pull request's head and reviews the change against its base,
    reading as much surrounding code as it needs. It only reads: it pushes nothing and opens nothing.
 4. One review is posted. A comment on a line outside the change goes into the summary under "Also noticed".
-5. The task agent's dashboard lists every review with its link and comment counts.
+5. The task agent's page shows this week's reviews and comments. Its dashboard has them per day, and one row
+   per pull request and day with its link and comment count. A review counts on the day it was made (UTC); dry runs
+   count too.
 
 ## Dry run: see how it does before it posts
 - **For every new pull request:** set **Review pull requests when they are opened** to `dry_run`. Each one is reviewed
-  and listed on the task agent's page with what it found; nothing is posted on GitHub.
+  and listed on the task agent's dashboard with what it found; nothing is posted on GitHub.
 - **For one pull request, also a merged one:** choose **Run now** and write which, e.g. `acme/api#42`. A run by hand is
   a dry run unless you ask it to post.
 - The full comments are in the output of the run's *Review a pull request* automation.

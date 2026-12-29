@@ -61,7 +61,7 @@ End with a ```json block:
 - `detail` ends with how much was read: `files` minus `files_not_read`, of `files`, how many of those only in part
   (`files_partly_read`, when above 0), and `changed_lines`. When `files_not_read`, `files_partly_read`, `not_checked` or `incomplete` is above 0, say so in `summary` too: the review covers only part of the change.
 - A dry run: `title` starts with `Dry run · `, `link` is the pull request (`https://github.com/<repo>/pull/<number>`),
-  and `detail` first lists up to 5 comments, the most severe first, each as `severity path:line` and what is wrong in at
+  and `detail` starts with `Dry run, nothing posted.`, then lists up to 5 comments, the most severe first, each as `severity path:line` and what is wrong in at
   most 20 words. `summary` says nothing was posted.
 - For `too_large`, `nothing_to_review`, `turned_off`, `not_allowed` or `failed`: empty `findings`; `checked` has the target
   only for `too_large` and `nothing_to_review`.

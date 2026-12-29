@@ -1,7 +1,7 @@
 schema: bee/v1
 name: code_review                        # canonical: snake_case, fixed forever
 display_name: Code Review
-version: 0.4.1
+version: 0.4.2
 description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository) can ask for one kind with /nubi review security, and can start with a dry run that posts nothing.
 author: { name: Nudgebee }
 
@@ -32,7 +32,7 @@ settings:
   auto_review:
     type: string
     title: Review pull requests when they are opened
-    description: "post: review each pull request opened into the default branch, or taken out of draft, and post the review. dry_run: review it and list the result here, but post nothing. off: review only when asked. A /nubi review comment always gets a posted review. Each review costs model tokens, more for a large change."
+    description: "post: review each pull request opened into the default branch, or taken out of draft, and post the review. dry_run: review it and list the result on the dashboard, but post nothing. off: review only when asked. A /nubi review comment always gets a posted review. Each review costs model tokens, more for a large change."
     default: "post"
   default_lenses:
     type: string
@@ -91,6 +91,18 @@ findings:
   checked_field: checked
   findings_field: findings
   units: [comments]
+  # A review is a record of what the task agent did, not an open problem: it counts on the day it was made.
+  records:
+    label: Pull requests reviewed
+    value_label: Comments
+  # Counts every review_pr run that finished: also dry runs, a pull request reviewed again, and one that was too
+  # large or had nothing to review.
+  outcome:
+    label: Pull request review runs
+    automation: review_pr
+    unit: runs
+    period: week
+    direction: up
 
 budget:
   # Uncached input + output per run; input read from the prompt cache does not count. The review itself runs in
