@@ -23,11 +23,15 @@ how serious it is (`[security · high]`). It never approves or requests changes.
 - A `/nubi review` comment always gets a posted review.
 
 ## Large pull requests
-A review reads up to about 380,000 characters of the change, the largest code files first, then tests, then docs. When
-files are left out, the review lists them under **Not read** and never says the whole change looks good. It also says
-when part of the review failed, and how many possible problems it had no room to check (one review checks 8).
-Of one file it reads about the first 32,000 characters of the change, and it can't tell which files that cut short. Fast models tend to report nothing on large changes: set **Model that looks for
-problems** to a stronger one if large reviews come back empty.
+One review reads a limited amount of a very large change. When the change doesn't fit, the model picks the files that
+matter most, and the review lists the others under **Not read in full**, with the ones it read in part marked. It then
+never says the whole change looks good. It also says when part of the review failed, and how many possible problems it
+did not check (one review checks up to 24).
+
+Older servers start with the largest code files, check 8 possible problems, and cut a very long file without saying so.
+
+Fast models tend to report nothing on large changes: set **Model that looks for problems** to a stronger one if large
+reviews come back empty.
 
 ## What it looks for (lenses)
 - Built in: `correctness`, `security`, `design`, `performance`, `tests`.
