@@ -32,7 +32,8 @@ definition:
         input: >-
           {"urls": {{ Inputs.urls | to_json }},
           "timeout_seconds": {{ Inputs.timeout_seconds | default(10) | to_json }},
-          "retries": {{ Inputs.retries | default(2) | to_json }}}
+          "retries": {{ Inputs.retries | default(2) | to_json }},
+          "latency_warning_ms": {% if Inputs.latency_warning_ms is defined %}{{ Inputs.latency_warning_ms | to_json }}{% else %}2000{% endif %}}
         expression: |
           (function () {
             var lines = String(data.urls || "").split(/\r?\n/);
@@ -53,6 +54,8 @@ definition:
 
             var defaultTimeoutSec = Math.max(1, Math.min(30, Math.round(Number(data.timeout_seconds) || 10)));
             var retries = Math.max(1, Math.min(3, Math.round(Number(data.retries) || 2)));
+            var defaultLatWarn = (data.latency_warning_ms === null || data.latency_warning_ms === undefined || data.latency_warning_ms === "")
+              ? 2000 : Math.max(0, Number(data.latency_warning_ms) || 0);
             var targets = [], invalid = [], seenTargets = {};
             var MAX_TARGETS = 30;
             var STATUS_RE = /^\d{3}(-\d{3})?(,\s*\d{3}(-\d{3})?)*$/;
@@ -325,6 +328,7 @@ definition:
                 timeout_str: timeoutSec + "s",
                 retries: retries,
                 latency_warning_ms: latencyWarningMs,
+                slow_after_ms: probeType === "http" ? (latencyWarningMs !== null ? latencyWarningMs : defaultLatWarn) : 0,
                 dns_record_type: dnsRecordType,
                 dns_expect: dnsExpect
               });
@@ -409,6 +413,7 @@ definition:
                         ok: data.http.ok,
                         status_code: Number(data.http.status_code) || 0,
                         latency_ms: Number(data.http.latency_ms) || 0,
+                        slow: data.http.ok && t.slow_after_ms > 0 && (Number(data.http.latency_ms) || 0) > t.slow_after_ms,
                         keyword_matched: Boolean(data.http.keyword_matched),
                         error: String(data.http.error || ""),
                         dns_answer: null,
@@ -709,6 +714,30 @@ definition:
                 })()
             timeout: "10s"
 
+          # ---- Slow answer: probe once more, so one slow connection is not a latency warning ----
+          - id: slow_wait
+            type: core.wait
+            depends_on: [eval_1]
+            if: "{{ LoopItem.target.probe_type == 'http' and Tasks.eval_1.status == 'COMPLETED' and Tasks.eval_1.output.data.ok and Tasks.eval_1.output.data.slow and LoopItem.target.retries > 1 }}"
+            params:
+              duration: "3s"
+            timeout: "10s"
+
+          - id: http_slow
+            type: network.http_check
+            depends_on: [slow_wait]
+            if: "{{ LoopItem.target.probe_type == 'http' and Tasks.eval_1.status == 'COMPLETED' and Tasks.eval_1.output.data.ok and Tasks.eval_1.output.data.slow and LoopItem.target.retries > 1 }}"
+            failure_policy: { action: continue }
+            params:
+              url: "{{ LoopItem.target.url }}"
+              method: "{{ LoopItem.target.method }}"
+              timeout: "{{ LoopItem.target.timeout_str }}"
+              expected_status: "{{ LoopItem.target.expected_status }}"
+              keyword: "{{ LoopItem.target.keyword }}"
+              follow_redirects: "{{ LoopItem.target.follow_redirects }}"
+              insecure_skip_verify: "{{ LoopItem.target.insecure_skip_verify }}"
+            timeout: "35s"
+
           # ---- SSL & Failure Diagnostics ----
           - id: ssl_check
             type: network.ssl
@@ -743,7 +772,7 @@ definition:
 
           - id: summarize
             type: data.transform
-            depends_on: [eval_1, eval_2, eval_3, ssl_check, dns_diag, tcp_diag]
+            depends_on: [eval_1, eval_2, eval_3, http_slow, ssl_check, dns_diag, tcp_diag]
             if: "{{ LoopItem.target.url != '' }}"
             failure_policy: { action: continue }
             params:
@@ -756,6 +785,8 @@ definition:
                 "e2": {% if Tasks.eval_2.output is defined %}{{ Tasks.eval_2.output.data | to_json }}{% else %}null{% endif %},
                 "e3_st": "{{ Tasks.eval_3.status | default('SKIPPED') }}",
                 "e3": {% if Tasks.eval_3.output is defined %}{{ Tasks.eval_3.output.data | to_json }}{% else %}null{% endif %},
+                "slow_st": "{{ Tasks.http_slow.status | default('SKIPPED') }}",
+                "slow": {% if Tasks.http_slow.output is defined %}{{ Tasks.http_slow.output | to_json }}{% else %}null{% endif %},
                 "ssl_st": "{{ Tasks.ssl_check.status | default('SKIPPED') }}",
                 "ssl_err": {{ Tasks.ssl_check.error | default("") | to_json }},
                 "ssl": {% if Tasks.ssl_check.output is defined %}{{ Tasks.ssl_check.output | to_json }}{% else %}null{% endif %},
@@ -788,6 +819,16 @@ definition:
                     tcpReachable = active.tcp_reachable !== undefined ? active.tcp_reachable : null;
                   } else {
                     errMsg = "probe did not complete";
+                  }
+
+                  // A normal second answer is the one that counts; the slow first one is kept in slow_first_ms.
+                  var slowFirstMs = null;
+                  if (data.slow_st === "COMPLETED" && data.slow && data.slow.ok === true) {
+                    var secondMs = Number(data.slow.latency_ms) || 0;
+                    if (secondMs <= t.slow_after_ms) {
+                      slowFirstMs = latencyMs;
+                      latencyMs = secondMs;
+                    }
                   }
 
                   var sslValid = null, sslNotAfter = "", sslDaysRemaining = null, sslIssuer = "", sslError = "";
@@ -853,6 +894,7 @@ definition:
                     ok: ok,
                     status_code: statusCode,
                     latency_ms: latencyMs,
+                    slow_first_ms: slowFirstMs,
                     attempts: attempts,
                     retried: retried,
                     keyword_matched: keywordMatched,
@@ -1190,7 +1232,7 @@ definition:
               metrics.push({ target: r.target, metric: "check_up_pct", value: r.ok ? 100 : 0 });
               metrics.push({ target: r.target, metric: "uptime_30d_pct", value: uptime30d });
               if (r.probe_type === "http" && Number(r.status_code) > 0) {
-                metrics.push({ target: r.target, metric: "response_time_ms", value: Number(r.latency_ms) || 0 });
+                metrics.push({ target: r.target, metric: "response_time_ms", value: Number(r.slow_first_ms || r.latency_ms) || 0 });
               }
               if (r.ssl_days_remaining !== null && r.ssl_days_remaining !== undefined) {
                 metrics.push({ target: r.target, metric: "ssl_days_remaining", value: Number(r.ssl_days_remaining) });
@@ -1213,6 +1255,7 @@ definition:
                 evClaim += " DNS " + r.dns_record_type + " " + (r.ok ? "resolved" : "failed");
               }
               if (!r.ok && r.error) evClaim += " (" + r.error + ")";
+              if (r.slow_first_ms) evClaim += "; the first answer took " + r.slow_first_ms + " ms";
               evidence.push({ claim: evClaim, source: "check_urls" });
 
               r.today_uptime_pct = todayPct;
