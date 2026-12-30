@@ -1,0 +1,8 @@
+name: "Lenses joined with \"and\" - both lenses, no focus"
+trigger: fixtures/asked-lenses-and.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["security", "design"]

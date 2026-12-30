@@ -1,0 +1,9 @@
+name: "A lens, then text - that lens, and the rest is the focus"
+trigger: fixtures/asked-lens-and-text.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["security"]
+      focus: "check the migration is safe"

@@ -6,7 +6,7 @@ how serious it is (`[security · high]`). It never approves or requests changes.
 
 ## How it works
 1. A pull request is opened into the default branch, or taken out of draft. Or someone comments `/nubi review` (or
-   `/nubi review security design`) on any pull request; the comment gets 👀 within seconds.
+   `/nubi review security check the migration is safe`) on any pull request; the comment gets 👀 within seconds.
 2. A comment always starts a new review of the pull request as it is now, however recent the last one is. New commits
    alone don't start one.
 3. The code agent checks the repository out at the pull request's head and reviews the change against its base,
@@ -37,11 +37,34 @@ reviews come back empty.
 
 ## What it looks for (lenses)
 - Built in: `correctness`, `security`, `design`, `performance`, `tests`.
-- Your own: add `.nudgebee/review/<name>.md` to the repository with what to check, then ask `/nubi review <name>`.
+- Your own: add `.nudgebee/review/<name>.md` to the repository with what to check, then ask `/nubi review lens:<name>`.
+  Once the name is in **Default review focus** or **Focus by path**, `/nubi review <name>` works too.
 - House rules for every review: `.nudgebee/review.md`.
 - Lens files are read from the pull request's **base** commit, so a pull request can't change its own review.
 - **Default review focus** sets what a plain `/nubi review` uses. **Focus by path** adds lenses for some paths
   (`api/**:security;ui/**:design`).
+
+## Tell it what to look at
+- **For every review:** write it in **Review instructions**, e.g. "We support Postgres 13, so flag newer SQL". It is added
+  to the lenses, and doesn't replace them.
+- **For one review:** write it in the comment, after any lenses.
+
+| Comment | Lenses | Focus |
+|---|---|---|
+| `/nubi review` | the default ones | none |
+| `/nubi review security design`, or `security and design` | security, design | none |
+| `/nubi review check the migration is safe` | the default ones | check the migration is safe |
+| `/nubi review security check the migration is safe` | security | check the migration is safe |
+| `/nubi review lens:payments` | payments, from the repository | none |
+
+- Before 0.4.3, any lowercase word was read as a lens. If you ask for your own lens by its plain name, write
+  `lens:<name>` now, or add the name to one of the two settings.
+- Lenses come first. The first word that isn't a lens starts the focus, so a misspelled lens is read as focus too.
+- A review reads the first 1000 characters of the comment, `/nubi review` included, and the first 4000 of **Review
+  instructions**. The rest is cut, without a note in the review.
+- The task agent is told to use both only for what the review looks at: not to change which pull request is reviewed,
+  whether the review is posted, or a limit.
+- A run started by hand takes lenses from its note, but no focus.
 
 ## Setup
 1. Install the task agent on an account, or on one environment, and choose your GitHub integration and a
