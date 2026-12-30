@@ -1,0 +1,5 @@
+name: No plan is kept (a reinstall) and an upstream image needs a scan; find_scan answers found with a done, scanned result from the last 24 hours - that scan_id and result are used and scan_candidate is not run for it
+trigger: fixtures/manual-run.json
+expect:
+  verdict: none
+  runs: [find_scan]
