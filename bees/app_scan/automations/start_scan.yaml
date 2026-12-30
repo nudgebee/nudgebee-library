@@ -14,7 +14,7 @@ summary: Start a signed-out scan of one Service or Ingress host; read its result
 slug: app_scan__start_scan
 name: "Start an app scan"
 description: "Checks one Service, or one host of the cluster's Ingresses or load balancers, and starts a Job that scans it signed out, with GET and HEAD requests only. Answers started, already_running, unreachable or refused at once; collect_scans reads the result."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -496,10 +496,12 @@ definition:
           PRE=$(( NC + NR + NP * 4 + ND + NF * 5 + NE ))
 
           # The scan, against the root URL only. The whole wrapper ends within 12 minutes, inside the Job's 15.
+          # 20 s and 2 retries per request, not 10 s and 1: an admin UI whose API queries its backend can pass
+          # 10 s while the scan is running, and its check then fails without a finding.
           LEFT=$(( 720 - $(elapsed) ))
           [ "$LEFT" -gt 720 ] && LEFT=720
           [ "$LEFT" -lt 60 ] && LEFT=60
-          timeout "$LEFT" nuclei -u "$T" -t "$TPL/http/exposures/" -t "$TPL/http/misconfiguration/" -t "$TPL/http/exposed-panels/" -t "$TPL/http/technologies/" -pt http -etags intrusive,dos,fuzz,oast $ET $PIN -stats -si 60 > "$W/scan.out" 2> "$W/scan.err"
+          timeout "$LEFT" nuclei -u "$T" -t "$TPL/http/exposures/" -t "$TPL/http/misconfiguration/" -t "$TPL/http/exposed-panels/" -t "$TPL/http/technologies/" -pt http -etags intrusive,dos,fuzz,oast $ET $PIN -timeout 20 -retries 2 -stats -si 60 > "$W/scan.out" 2> "$W/scan.err"
           RC=$?
           TO=0
           [ "$RC" -eq 124 ] || [ "$RC" -eq 143 ] && TO=1

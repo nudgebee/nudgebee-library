@@ -1,7 +1,7 @@
 schema: bee/v1
 name: app_scan                           # canonical: snake_case, fixed forever
 display_name: App Security Scan
-version: 0.1.0
+version: 0.1.1
 description: Scans the web apps you list in a non-production cluster, signed out - by their Service inside the cluster, or by a public host of the cluster's Ingresses - for what anyone could open without signing in - admin panels, open APIs, exposed files and misconfiguration - with GET and HEAD requests only. Lists each finding on its page and opens a ticket for it if you give it a tracker. It never sends a request that could change the app, and never scans a production account.
 author: { name: Nudgebee }
 
