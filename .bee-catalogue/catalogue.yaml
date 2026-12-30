@@ -35,8 +35,8 @@ bees:
     tags: [github, dependencies, code-review]
   - name: uptime_monitor
     source: ./bees/uptime_monitor
-    version: 0.2.3
-    checksum: 58cfe7760996c4a2c5a80aa7aad04419f30dabecf32d28401c05c2b24fcc933e
+    version: 0.3.0
+    checksum: f043bab3e0491418dd2bd1a92e3104f320286b953aa712d855fa05efb9464be6
     tags: [monitoring, uptime, availability]
   - name: app_scan
     source: ./bees/app_scan

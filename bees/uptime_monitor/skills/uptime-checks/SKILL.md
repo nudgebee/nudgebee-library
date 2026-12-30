@@ -20,6 +20,8 @@ For each endpoint in `check_urls.results`:
   - HTTPS certificate check failed (`ssl_valid === false` or `ssl_error != ""`) or `ssl_days_remaining !== null` and `ssl_days_remaining <= ssl_expiry_warning_days` (`ssl_expiry` finding: severity `critical` if expired / `!ssl_valid` / `ssl_days_remaining <= 3`, else `warning`; set `next: "ticket"` and `fix: "Renew and deploy a valid TLS certificate before expiry"` on `ssl_expiry` findings).
 - **UP**: `ok` is `true` and neither latency nor SSL thresholds are breached. When `slow_first_ms` is set, the first answer was slow and a second one, `latency_ms`, was normal: judge the endpoint by `latency_ms` only.
 
+When a result has `slow_timing`, it splits the slow answer (`slow_timing.latency_ms`: the first one when `slow_first_ms` is set, else `latency_ms`) into `dns_ms`, `connect_ms`, `tls_ms` and `first_byte_ms`. Name all four in that endpoint's `evidence` claim, and in the `detail` of its `latency` finding if it has one, e.g. `"2055 ms (DNS 2 ms, connect 2003 ms, TLS 14 ms, first byte 35 ms)"`. Without `slow_timing`, do not mention a breakdown.
+
 Every endpoint that was probed gets all applicable checks listed in `checked`:
 - `availability`, `status` (always)
 - `latency` (whenever `probe_type == "http"`, `ok` is `true`, and `effective_latency_warning_ms > 0`)
