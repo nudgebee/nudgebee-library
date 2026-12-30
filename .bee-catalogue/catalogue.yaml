@@ -40,8 +40,8 @@ bees:
     tags: [monitoring, uptime, availability]
   - name: app_scan
     source: ./bees/app_scan
-    version: 0.1.1
-    checksum: d5ae6b36026a6b0ad2e2a5562f75ad9f0afccb17df69135cc1817ee8de2d85c5
+    version: 0.1.2
+    checksum: 6bbe0a703a7ffb91e340a0671a14c1eb36348821f3227931a22279d72f603e27
     tags: [kubernetes, security, app-scan]
   - name: access_cleanup
     source: ./bees/access_cleanup
