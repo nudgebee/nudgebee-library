@@ -1,5 +1,5 @@
-# Posts the team's weekly standup summary to the standup channel, once, at the close of the week's
-# last working day. The task agent writes the summary from the weekly summaries it recorded on the
+# Posts the team's weekly standup summary to the standup channel, once, on the first
+# working morning after the week. The task agent writes the summary from the weekly summaries it recorded on the
 # dashboard; this only posts it. Change tier (it sends a message outside the run).
 # The summary is escaped for Slack (&, < and > as &amp;, &lt; and &gt;), so text that looks like a
 # link or a mention is shown as written: the summary names people in bold, never with a mention.

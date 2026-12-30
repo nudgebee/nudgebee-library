@@ -15,8 +15,10 @@
 # The automation's `timeout` (10m) is every other step's timeout and the base of the run's; the
 # platform gives a run with asks in a loop room for them (up to 7 days), so it never cuts one short.
 # Out of office: the "Out of office today" button on the first question or the reminder, or a typed
-# answer containing "ooo" ("ooo until Friday"). They get no plan or blocker question, and the post
-# says they're out of office; `ooo` is yes in the output.
+# answer with the word "ooo" near its start ("ooo until Friday", "sick today, ooo"). It doesn't count
+# later in an update, after a word like "from", "was" or "is" ("back from ooo", "Sam is ooo"), or
+# about another day ("ooo yesterday", "ooo on Friday"). They get no plan or blocker question, and the post says
+# they're out of office; `ooo` is yes in the output.
 # Needs the platform release with ask buttons, `until` and post editing (notifications.ask
 # `choices`/`accept_text`/`until`/`timezone`, notifications.im `update_message_id`).
 # The answers kept in the output are unescaped (Slack sends & as &amp;); the channel post isn't.
@@ -28,11 +30,11 @@ summary: Ask each person the standup questions one at a time, remind them once, 
 slug: daily_standup__ask_all
 name: "Ask the standup questions"
 description: "DMs each person the three standup questions one by one, waiting for each answer, with a button for out of office today; reminds anyone who hasn't answered by 16:00 IST, tells them when the standup has closed at 23:00 IST, posts their update to the channel when they finish, and lets them edit it until 23:00 IST."
-version: 1.2.0
+version: 1.3.0
 definition:
   version: "v1"
   inputs:
-    - { id: people, type: array, required: true, description: "One string per person: slack_id§§what they planned last time (empty after §§ when there is none), e.g. [\"U012AB3CD§§work on event triage\", \"U034EF5GH§§\"]" }
+    - { id: people, type: array, required: true, description: "One string per person: slack_id§§what they planned last time§§their open blockers (either part empty when there is none), e.g. [\"U012AB3CD§§work on event triage§§waiting on DB credentials\", \"U034EF5GH§§§§\"]" }
     - { id: since, type: string, required: true, description: "The previous working day, as the first question says it: yesterday, or a weekday such as Friday" }
     - { id: channel, type: string, required: true, description: "The standup channel, where each person's update is posted" }
     - { id: channel_label, type: string, required: true, description: "The channel as shown in the greeting: <#C012AB3CD> for a channel ID, or #standup" }
@@ -53,7 +55,7 @@ definition:
             params:
               provider: slack
               user_id: "{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}"
-              question: "Hi <@{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}>! :wave: It's time for *Daily Standup* in {{ Inputs.channel_label }}. Please share what you've been working on.\n\n*What have you done since {{ Inputs.since }}?*{% set prev = LoopItem.person | regex_replace('^[^§]*§§', '') %}{% if prev %}\nIn your previous report, you mentioned:\n>{{ prev | replace('\n', '\n>') }}{% endif %}\n\n_Out of office? Press *Out of office today*, or answer \"ooo until <date>\"._"
+              question: "Hi <@{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}>! :wave: It's time for *Daily Standup* in {{ Inputs.channel_label }}. Please share what you've been working on.\n\n*What have you done since {{ Inputs.since }}?*{% set prev = LoopItem.person | regex_replace('^[^§]*§§', '') | regex_replace('(?s)§§.*$', '') %}{% if prev %}\nIn your previous report, you mentioned:\n>{{ prev | replace('\n', '\n>') }}{% endif %}\n\n_Out of office? Press *Out of office today*, or answer \"ooo until <date>\"._"
               choices: [{label: "Out of office today", value: ooo}]
               until: "16:00"
               timezone: Asia/Kolkata
@@ -93,7 +95,7 @@ definition:
               {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
               {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
               {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
               {{ (q1ok or q1rok) and not ooo }}"
             params:
               provider: slack
@@ -102,7 +104,9 @@ definition:
               timeout: "15m"
             failure_policy: { action: continue }
           # Blockers. Asked even when the plan question went unanswered, but not when the first
-          # question couldn't be sent, nobody answered it, or they're out of office.
+          # question couldn't be sent, nobody answered it, or they're out of office. When the plan
+          # question timed out it says so, so a late plan isn't typed here as a blocker. It shows the
+          # person's open blockers, the last part of their `people` entry, when there are any.
           - id: q3
             type: notifications.ask
             depends_on: [q2]
@@ -110,12 +114,16 @@ definition:
               {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
               {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
               {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
               {{ (q1ok or q1rok) and not ooo }}"
             params:
               provider: slack
               user_id: "{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}"
-              question: "*Anything blocking your progress?*"
+              question: "\
+                {% if not (Tasks['q2'].status == 'COMPLETED' and Tasks['q2'].output.status == 'answered') %}_No answer about today's plan, so that part stays blank. This question is only about blockers._\n\n{% endif %}\
+                *Anything blocking your progress?*\
+                {% set open = '' %}{% if (LoopItem.person | regex_search('(?s)§§.*§§')) != '' %}{% set open = LoopItem.person | regex_replace('(?s)^.*§§', '') %}{% endif %}\
+                {% if open %}\nStill open from before:\n>{{ open | replace('\n', '\n>') }}\nAnswer \"no\" if nothing is blocking you any more.{% endif %}"
               timeout: "15m"
             failure_policy: { action: continue }
           # Posted only for someone who answered; for someone out of office it says just that. The
@@ -136,7 +144,7 @@ definition:
                 {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
                 {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
                 {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
                 {% if ooo %}<@{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}> is out of office today.{% if first.choice != 'ooo' %}\n>{{ first.answer | replace('\n', '\n>') }}{% endif %}\
                 {% else %}<@{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}> posted an update for *Daily Standup*\n\n\
                 *What have you done since {{ Inputs.since }}?*\n{{ first.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') }}\n\n\
@@ -152,7 +160,7 @@ definition:
               {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
               {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
               {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+              {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
               {{ (q1ok or q1rok) and not ooo and Tasks['update'].status == 'COMPLETED' and (Tasks['update'].output.message_id | default('')) != '' }}"
             params:
               provider: slack
@@ -176,7 +184,7 @@ definition:
                 {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
                 {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
                 {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
                 :pencil2: Editing your update in {{ Inputs.channel_label }}. Answer the three questions again by 23:00 IST and the post will be replaced.\n\n\
                 *What have you done since {{ Inputs.since }}?*\nYou wrote:\n>{{ first.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') | replace('\n', '\n>') }}"
               until: "23:00"
@@ -200,7 +208,7 @@ definition:
             params:
               provider: slack
               user_id: "{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}"
-              question: "*Anything blocking your progress?*{% if (Tasks['q3'].status == 'COMPLETED' and Tasks['q3'].output.status == 'answered') %}\nYou wrote:\n>{{ Tasks['q3'].output.answer | replace('\n', '\n>') }}{% endif %}"
+              question: "*Anything blocking your progress?*{% set open = '' %}{% if (LoopItem.person | regex_search('(?s)§§.*§§')) != '' %}{% set open = LoopItem.person | regex_replace('(?s)^.*§§', '') %}{% endif %}{% if open %}\nStill open from before:\n>{{ open | replace('\n', '\n>') }}\nAnswer \"no\" if nothing is blocking you any more.{% endif %}{% if (Tasks['q3'].status == 'COMPLETED' and Tasks['q3'].output.status == 'answered') %}\nYou wrote:\n>{{ Tasks['q3'].output.answer | replace('\n', '\n>') }}{% endif %}"
               until: "23:00"
               timezone: Asia/Kolkata
             failure_policy: { action: continue }
@@ -224,7 +232,7 @@ definition:
                 {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
                 {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
                 {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+                {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
                 <@{{ LoopItem.person | regex_replace('(?s)§§.*$', '') }}> posted an update for *Daily Standup*\n\n\
                 *What have you done since {{ Inputs.since }}?*\n{% if (Tasks['e1'].status == 'COMPLETED' and Tasks['e1'].output.status == 'answered') %}{{ Tasks['e1'].output.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') }}{% else %}{{ first.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') }}{% endif %}\n\n\
                 *What will you do today?*\n{% if (Tasks['e2'].status == 'COMPLETED' and Tasks['e2'].output.status == 'answered') %}{{ Tasks['e2'].output.answer }}{% elif (Tasks['q2'].status == 'COMPLETED' and Tasks['q2'].output.status == 'answered') %}{{ Tasks['q2'].output.answer }}{% else %}—{% endif %}\n\n\
@@ -240,12 +248,12 @@ definition:
           done_status: "{% if Tasks['q1'].error %}not_delivered{% elif Tasks['q1'].output.status == 'answered' or (Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered') %}answered{% else %}{{ Tasks['q1'].output.status | default('skipped') }}{% endif %}"
           # yes when the answer came after the reminder.
           reminded: "{% if not Tasks['q1'].error and not (Tasks['q1'].output.status == 'answered') and (Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered') %}yes{% else %}no{% endif %}"
-          # yes when they're out of office today: the button, or a typed answer containing "ooo".
+          # yes when they're out of office today: the button, or a typed answer that says "ooo" near its start.
           ooo: "\
             {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
             {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
             {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
             {% if ooo %}yes{% else %}no{% endif %}"
           # COMPLETED when the edit replaced the post, FAILED when replacing it failed, SKIPPED when
           # there was no edit (no press, or not finished by 23:00).
@@ -255,7 +263,7 @@ definition:
             {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
             {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
             {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
             {% set edited = Tasks['edit_post'].status == 'COMPLETED' %}\
             {% if edited %}{{ Tasks['e1'].output.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') | replace('&lt;', '<') | replace('&gt;', '>') | replace('&amp;', '&') }}{% elif q1ok or q1rok %}{{ first.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') | replace('&lt;', '<') | replace('&gt;', '>') | replace('&amp;', '&') }}{% endif %}"
           plan_status: "\
@@ -275,7 +283,7 @@ definition:
             {% set q1ok = not Tasks['q1'].error and Tasks['q1'].output.status == 'answered' %}\
             {% set q1rok = not Tasks['q1'].error and not q1ok and Tasks['q1r'].status == 'COMPLETED' and Tasks['q1r'].output.status == 'answered' %}\
             {% set first = {} %}{% if q1ok %}{% set first = Tasks['q1'].output %}{% elif q1rok %}{% set first = Tasks['q1r'].output %}{% endif %}\
-            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or 'ooo' in (first.answer | lower)) %}\
+            {% set ooo = (q1ok or q1rok) and (first.choice == 'ooo' or ((first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?ooo(?:[^a-z0-9]|$)')) != '' and (first.answer | regex_search('(?i)^(?:.{0,30}[^a-z0-9])?(?:(?:from|was|were|is|are|after|since|while|before|the)[^a-z0-9]+(?:my[^a-z0-9]+)?ooo|ooo[^a-z0-9]+(?:(?:on|from|this)[^a-z0-9]+)?(?:yesterday|last|tomorrow|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day))(?:[^a-z0-9]|$)')) == '')) %}\
             {% set edited = Tasks['edit_post'].status == 'COMPLETED' %}\
             **What have you done since {{ Inputs.since }}?**\n\
             {% if edited %}{{ Tasks['e1'].output.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') | replace('&lt;', '<') | replace('&gt;', '>') | replace('&amp;', '&') }}{% elif q1ok or q1rok %}{{ first.answer | regex_replace('(?i)^(?:[[:space:]]*(?:[*_]*what have you done since[^[:cntrl:]?]*[?][*_]*[[:blank:]]*(?m:$)|[*_#[:blank:]]*standup(?:[^[:cntrl:][:alnum:]:][^[:cntrl:]:]{0,30})?[[:blank:]]*[[:cntrl:]]))+[[:space:]]*', '') | replace('&lt;', '<') | replace('&gt;', '>') | replace('&amp;', '&') }}{% else %}—{% endif %}\n\n\

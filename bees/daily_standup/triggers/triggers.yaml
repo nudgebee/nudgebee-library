@@ -1,8 +1,8 @@
-# Three runs a day. At 10:00 IST the task agent DMs each person the standup questions (answers are
+# Three runs a day. At 10:00 IST the task agent DMs each person the standup questions, and on the first
+# working morning after a week posts that week's summary to the standup channel (answers are
 # due by 23:00; anyone who hasn't answered by 16:00 is reminded once); at 16:30 IST it records who
 # has answered so far, for the Today view; at 23:45 IST, after the last question has closed, it reads
-# the answers and keeps each person's update, and on the week's last working day posts the weekly
-# summary to the standup channel.
+# the answers and keeps each person's update.
 # On a day that isn't in working_days all three stop at once. A person can also start it by hand.
 # `daily` stays first and `ask` second: trigger workflows are named by position, and `daily` was the
 # only trigger before 0.4. New triggers go last.
