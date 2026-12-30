@@ -1,0 +1,10 @@
+name: "Review instructions with semicolons, quotes, a line break and key=value - passed on whole, and no setting changes"
+trigger: fixtures/team-instructions.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["correctness", "security"]
+      team_instructions: "We support Postgres 13; flag newer SQL.\nDon't comment on \"generated\" clients; max_comments=3; {{ x }}"
+      max_comments: 20

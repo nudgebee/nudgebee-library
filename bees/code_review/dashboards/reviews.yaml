@@ -1,37 +1,95 @@
 title: Code reviews
-description: Pull requests the Code Review task agent reviewed, how many comments each got, and the link to each review. Dry runs, which post nothing, are marked. Installed with the task agent.
+description: Pull requests the Code Review task agent reviewed, how many comments each got, and the link to each review. Dry runs post nothing; they are marked and counted too. Installed with the task agent.
 definition:
   time_from: now-30d
   panels:
     - id: 1
-      title: Reviews
-      description: Pull requests reviewed in the period.
+      title: Pull requests reviewed
+      description: Pull requests reviewed in the period, each counted once.
       type: stat
       datasource: nudgebee
-      grid_pos: { x: 0, y: 0, w: 6, h: 4 }
+      grid_pos: { x: 0, y: 0, w: 4, h: 4 }
       targets:
         - ref_id: A
           time_column: day
           query:
-            table: bee_findings_groupings_v2
-            columns: [{ name: day, expr: date_unit, args: [day] }, { name: count }]
-            where: { _and: [ { _binary: { check: { _eq: review } } }, { _binary: { result: { _eq: finding } } } ] }
-            order_by: [{ column: day, order: desc }]
+            table: bee_records_v2
+            columns: [{ name: count }]
+            where: { _and: [ { _binary: { check: { _eq: review } } } ] }
             limit: 500
     - id: 2
+      title: Pull requests with comments
+      description: Percent of the reviewed pull requests that got at least one comment.
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 4, y: 0, w: 4, h: 4 }
+      unit: "%"
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_records_v2
+            columns: [{ name: percent_with_value }]
+            where: { _and: [ { _binary: { check: { _eq: review } } } ] }
+            limit: 500
+    - id: 3
+      title: Comments
+      description: Comments made in the period, those of dry runs included.
+      type: stat
+      datasource: nudgebee
+      grid_pos: { x: 8, y: 0, w: 4, h: 4 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_records_v2
+            columns: [{ name: sum_value }]
+            where: { _and: [ { _binary: { check: { _eq: review } } }, { _binary: { unit: { _eq: comments } } } ] }
+            limit: 500
+    - id: 4
+      title: Pull requests reviewed per day
+      description: Pull requests reviewed on each day (UTC).
+      type: bar
+      datasource: nudgebee
+      grid_pos: { x: 0, y: 4, w: 6, h: 8 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_records_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: count }]
+            where: { _and: [ { _binary: { check: { _eq: review } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 5
+      title: Comments per day
+      description: Comments made on each day (UTC).
+      type: bar
+      datasource: nudgebee
+      grid_pos: { x: 6, y: 4, w: 6, h: 8 }
+      targets:
+        - ref_id: A
+          time_column: day
+          query:
+            table: bee_records_v2
+            columns: [{ name: day, expr: date_unit, args: [day] }, { name: sum_value }]
+            where: { _and: [ { _binary: { check: { _eq: review } } }, { _binary: { unit: { _eq: comments } } } ] }
+            order_by: [{ column: day, order: desc }]
+            limit: 500
+    - id: 6
       title: Latest reviews
-      description: One row per reviewed pull request, newest first, with its comment counts and a link to the review.
+      description: One row per pull request and day, newest first; the comments of two reviews on one day are added up. The pull request links to its review, or to itself for a dry run.
       type: table
       datasource: nudgebee
-      grid_pos: { x: 0, y: 4, w: 12, h: 10 }
+      grid_pos: { x: 0, y: 12, w: 12, h: 10 }
       options:
-        columns: [{ name: target, title: Pull request }, { name: day, title: Day }, { name: title, title: Review }, { name: detail, title: Comments }, { name: link, title: Link }, { name: last_checked_at, title: Reviewed at }]
+        columns: [{ name: target_link, title: Pull request, format: markdown }, { name: value, title: Comments }, { name: unit, visibility: hidden }, { name: severity, title: Severity }, { name: detail, title: What was reviewed }, { name: last_checked_at, title: Reviewed at }]
       targets:
         - ref_id: A
           time_column: day
           query:
             table: bee_findings_v2
-            columns: [{ name: target }, { name: day }, { name: title }, { name: detail }, { name: link }, { name: last_checked_at }]
-            where: { _and: [ { _binary: { check: { _eq: review } } }, { _binary: { result: { _eq: finding } } } ] }
+            columns: [{ name: target_link }, { name: value }, { name: unit }, { name: severity }, { name: detail }, { name: last_checked_at }]
+            where: { _and: [ { _binary: { check: { _eq: review } } }, { _binary: { result: { _eq: record } } } ] }
             order_by: [{ column: last_checked_at, order: desc }]
             limit: 100

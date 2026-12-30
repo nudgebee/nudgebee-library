@@ -1,1 +1,1 @@
-{"trigger": "webhook", "message": "Pull request opened: acme/api#43 by alice. Settings: auto_review=post; default_lenses=correctness,security; lens_map=; max_comments=20; max_lines=50000; suspects_model=; repos=acme/api"}
+{"trigger": "webhook", "message": "Pull request opened: acme/api#43 by alice. Settings: auto_review=post; default_lenses=correctness,security; lens_map=; max_comments=20; max_lines=50000; repos=acme/api; suspects_model=; team_instructions="}

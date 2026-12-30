@@ -1,0 +1,1 @@
+{"trigger": "webhook", "message": "Review asked on acme/api#42 by alice (comment 1234567): /nubi review security and design Settings: auto_review=post; default_lenses=correctness,security; lens_map=; max_comments=20; max_lines=50000; repos=acme/api; suspects_model=; team_instructions="}
