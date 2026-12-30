@@ -32,8 +32,7 @@ The scan's own checks, by `template_id`:
 - A note that checks were left out to keep within the time limit, or that the crawler was unavailable,
   means fewer routes were checked: say so in the summary.
 - `crashed`: no result line (out of memory, deadline, the pod was removed). Skip it with the notes.
-- `failed`: the templates could not be downloaded (the cluster needs internet access to the templates'
-  GitHub release), the GET-only filter failed, or the scanner stopped early. Skip it with the notes.
+- `failed`: the image's templates could not be read, the GET-only filter failed, or the scanner stopped early. Skip it with the notes.
 
 ## Findings
 One finding per app (`namespace/service` or host) and category, for `exposure`, `misconfiguration` and `exposed_panel` only:

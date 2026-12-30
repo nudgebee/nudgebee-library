@@ -1,7 +1,7 @@
 # Starts a signed-out scan of one Service, or of one public host the cluster serves, as a Kubernetes Job and
 # returns at once. Change tier (it creates a
 # Job), so the step needs the agent's script write account (runner.scriptPods.allowWrite) and the install is
-# limited to non-production accounts. The Job runs the public Nuclei image with no service account token,
+# limited to non-production accounts. The Job runs Nudgebee's Nuclei and Katana images with no service account token,
 # 600Mi-1Gi memory, a 15-minute deadline and GET or HEAD requests only, and is removed 26 hours after it ends.
 # collect_scans reads its result, in a later run.
 #
@@ -14,7 +14,7 @@ summary: Start a signed-out scan of one Service or Ingress host; read its result
 slug: app_scan__start_scan
 name: "Start an app scan"
 description: "Checks one Service, or one host of the cluster's Ingresses or load balancers, and starts a Job that scans it signed out, with GET and HEAD requests only. Answers started, already_running, unreachable or refused at once; collect_scans reads the result."
-version: 1.0.1
+version: 1.0.2
 definition:
   version: "v1"
   inputs:
@@ -46,7 +46,9 @@ definition:
         script: |
           {% raw %}
           set -u
-          IMAGE=projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb
+          # Nuclei with a pinned nuclei-templates release baked in, and Katana: the scan downloads nothing.
+          IMAGE=ghcr.io/nudgebee/nuclei:v3.11.1-templates-10.5.5-nb1@sha256:cd633fa0da0ba7df30506234944891a91df9366a324ab402c5dc52eb2596561e
+          KATANA_IMAGE=ghcr.io/nudgebee/katana:v1.9.0-nb1@sha256:d23de520cee3778db47ac0b12be0a2211e2e3940797cc451481d64c1495d8199
           NB_HOST=$(printf '%s' "$NB_HOST" | tr 'A-Z' 'a-z' | sed 's/\.$//')
           if [ -n "$NB_HOST" ]; then TNAME="$NB_HOST"; else TNAME="$NB_NAMESPACE/$NB_SERVICE"; fi
           out() { jq -cn "$@"; exit 0; }
@@ -143,7 +145,7 @@ definition:
           # -nmhe: a few slow replies must not make Nuclei skip the rest of the templates for the host; the
           # reachability probe has already shown it answers, and the time limit still holds.
           PIN="-duc -ni -fhr -or -ot -jsonl -silent -nc -system-resolvers -nmhe -rl $NB_RATE"
-          TPL=/tmp/nuclei-templates
+          TPL=${NUCLEI_TEMPLATES_DIR:-/tmp/nuclei-templates}
           elapsed() { echo $(( $(date +%s) - START )); }
           finish() { echo "NB_APP_SCAN_RESULT $* url=$T elapsed=$(elapsed)"; exit 0; }
           # Findings lose the curl command, the raw request and response, query strings and extracted values,
@@ -384,8 +386,7 @@ definition:
           grep -q '"template-id":"nb-probe"' "$W/probe.out" || finish probe=failed
           PS=$(sed -n 's/.*"extracted-results":\["\([0-9]*\)".*/\1/p' "$W/probe.out" | head -n 1)
 
-          # Templates, then every one that sends a method other than GET or HEAD, or elsewhere, is excluded.
-          timeout 180 nuclei -ut -nc > /dev/null 2>&1 || finish probe=ok probe_status=$PS templates=unavailable
+          # The image's templates, less every one that sends a method other than GET or HEAD, or elsewhere.
           DIRS=""
           for d in http/exposures http/misconfiguration http/exposed-panels http/technologies; do [ -d "$TPL/$d" ] && DIRS="$DIRS $TPL/$d"; done
           [ -n "$DIRS" ] || finish probe=ok probe_status=$PS templates=unavailable
@@ -409,23 +410,16 @@ definition:
           STATIC_RE='\.(js|mjs|css|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|otf|map|mp4|webm|mp3|wav)$'
           STATE_RE='(log-?out|sign-?out|log-?off|delete|remove|destroy|reset|unsubscribe|deactivate|revoke|disable|cancel|purge|approve|reject|transfer|checkout|payment)'
 
-          # The crawler: Katana, pinned to a release and checked against its published checksum before it runs.
+          # The crawler: Katana, copied in from its image by the init container.
           # Same host only, GET only (it fills no forms), links and JavaScript, robots.txt and sitemap.xml, depth 3.
-          KV=1.9.0
-          case "$(uname -m)" in
-          	x86_64|amd64) KA=amd64; KS=143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f ;;
-          	aarch64|arm64) KA=arm64; KS=363fcda8823f246bab8a3ede695dd4432c22dfd2a5a958ce653e28e32e2e13db ;;
-          	*) KA="" ;;
-          esac
+          KATANA=/opt/nb-tools/katana
           CRAWL=unavailable
           : > "$W/crawl.raw"
           # Only URLs on the target itself are followed, on top of Katana's own same-host scope.
           SCOPE="^$(printf '%s' "$T" | sed 's/[.[\*^$()+?{|]/\\&/g')(/|\$)"
           CT=$(step 150)
-          if [ -n "$KA" ] && [ "$CT" -gt 30 ] && timeout 60 wget -q -O "$W/katana.zip" "https://github.com/projectdiscovery/katana/releases/download/v$KV/katana_${KV}_linux_$KA.zip" \
-          	&& (cd "$W" && echo "$KS  katana.zip" | sha256sum -c - > /dev/null 2>&1) && unzip -o -q "$W/katana.zip" katana -d "$W"; then
-          	CT=$(step 150)
-          	timeout "$CT" "$W/katana" -u "$T" -d 3 -jc -kf all -fs fqdn -cs "$SCOPE" -ct "$(( CT - 10 ))s" -rl "$NB_RATE" -c 5 -p 1 -timeout 10 -retry 1 \
+          if [ -x "$KATANA" ] && [ "$CT" -gt 30 ]; then
+          	timeout "$CT" "$KATANA" -u "$T" -d 3 -jc -kf all -fs fqdn -cs "$SCOPE" -ct "$(( CT - 10 ))s" -rl "$NB_RATE" -c 5 -p 1 -timeout 10 -retry 1 \
           		-iqp -silent -nc -duc -cos "$STATE_RE" > "$W/crawl.raw" 2>/dev/null
           	CRAWL=ok
           fi
@@ -514,7 +508,7 @@ definition:
           NB_WRAPPER_END
           WRAPPER=$(cat /tmp/wrapper.sh)
 
-          jq -n --arg name "$NAME" --arg ns "$AGENT_NS" --arg image "$IMAGE" --arg script "$WRAPPER" \
+          jq -n --arg name "$NAME" --arg ns "$AGENT_NS" --arg image "$IMAGE" --arg katana "$KATANA_IMAGE" --arg script "$WRAPPER" \
             --argjson tlabels "$TLABELS" --arg tname "$TNAME" --arg target "$TARGET" --arg fallback "$FALLBACK" --arg rate "$RATE" \
             --arg extra "$NB_EXTRA" --arg skip "$NB_SKIP" --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
             apiVersion: "batch/v1", kind: "Job",
@@ -533,10 +527,19 @@ definition:
                   restartPolicy: "Never",
                   automountServiceAccountToken: false,
                   enableServiceLinks: false,
+                  volumes: [{name: "tools", emptyDir: {sizeLimit: "100Mi"}}],
+                  initContainers: [{
+                    name: "katana", image: $katana,
+                    command: ["cp", "/usr/local/bin/katana", "/opt/nb-tools/katana"],
+                    volumeMounts: [{name: "tools", mountPath: "/opt/nb-tools"}],
+                    resources: {requests: {memory: "16Mi"}, limits: {memory: "64Mi"}},
+                    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+                  }],
                   containers: [{
                     name: "scan", image: $image,
                     command: ["/bin/sh", "-c", $script],
                     env: [{name: "NB_TARGET", value: $target}, {name: "NB_FALLBACK", value: $fallback}, {name: "NB_RATE", value: $rate}, {name: "NB_EXTRA", value: $extra}, {name: "NB_SKIP", value: $skip}],
+                    volumeMounts: [{name: "tools", mountPath: "/opt/nb-tools", readOnly: true}],
                     resources: {requests: {memory: "600Mi"}, limits: {memory: "1Gi"}},
                     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
                   }]
