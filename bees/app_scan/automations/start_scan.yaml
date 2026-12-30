@@ -2,8 +2,8 @@
 # returns at once. Change tier (it creates a
 # Job), so the step needs the agent's script write account (runner.scriptPods.allowWrite) and the install is
 # limited to non-production accounts. The Job runs Nudgebee's Nuclei and Katana images with no service account token,
-# 600Mi-1Gi memory, a 15-minute deadline and GET or HEAD requests only, and is removed 26 hours after it ends.
-# collect_scans reads its result, in a later run.
+# 600Mi-1Gi memory, a 15-minute deadline (18 with query fuzzing) and GET or HEAD requests only, and is removed 26
+# hours after it ends. collect_scans reads its result, in a later run.
 #
 # The script checks the target first and starts nothing when it is refused: an ExternalName Service, one
 # with no selector, kubernetes in default, a system namespace or the agent's own. A Service with no ready
@@ -13,8 +13,8 @@
 summary: Start a signed-out scan of one Service or Ingress host; read its result later with collect_scans.
 slug: app_scan__start_scan
 name: "Start an app scan"
-description: "Checks one Service, or one host of the cluster's Ingresses or load balancers, and starts a Job that scans it signed out, with GET and HEAD requests only. Answers started, already_running, unreachable or refused at once; collect_scans reads the result."
-version: 1.0.2
+description: "Checks one Service, or one host of the cluster's Ingresses or load balancers, and starts a Job that scans it signed out, with GET and HEAD requests only, and fuzzes its query parameters for SQL injection and cross-site scripting when asked. Answers started, already_running, unreachable or refused at once; collect_scans reads the result."
+version: 1.1.0
 definition:
   version: "v1"
   inputs:
@@ -25,6 +25,7 @@ definition:
     - { id: rate_per_second, type: string, required: false, description: "Requests a second, 1 to 50; the rate_per_second setting" }
     - { id: extra_routes, type: string, required: false, description: "Routes to request once signed out, one per line, each starting with /" }
     - { id: skip_routes, type: string, required: false, description: "Routes never to request, one per line" }
+    - { id: fuzz_query_params, type: string, required: false, description: "true to fuzz the query parameters of crawled URLs for SQL injection and cross-site scripting; the fuzz_query_params setting. Off when empty" }
   triggers:
     - type: manual
   tasks:
@@ -43,6 +44,7 @@ definition:
           NB_RATE: "{{ Inputs.rate_per_second | default('') }}"
           NB_EXTRA: "{{ Inputs.extra_routes | default('') }}"
           NB_SKIP: "{{ Inputs.skip_routes | default('') }}"
+          NB_FUZZ: "{{ Inputs.fuzz_query_params | default('') }}"
         script: |
           {% raw %}
           set -u
@@ -61,6 +63,7 @@ definition:
           [ -n "$AGENT_NS" ] || refuse "could not tell which namespace the agent runs in"
           RATE=${NB_RATE:-15}
           printf '%s' "$RATE" | grep -qE '^[0-9]+$' && [ "$RATE" -ge 1 ] && [ "$RATE" -le 50 ] || refuse "rate_per_second must be 1 to 50"
+          case "$(printf '%s' "$NB_FUZZ" | tr 'A-Z' 'a-z')" in true|yes|1) FUZZ=true ;; ""|false|no|0) FUZZ=false ;; *) refuse "fuzz_query_params must be true or false" ;; esac
           ROUTE_RE='^/[A-Za-z0-9._~%/:@!$&()*+,;=-]*$'
           for list in "$NB_EXTRA" "$NB_SKIP"; do
             n=0
@@ -355,6 +358,110 @@ definition:
                   regex:
                     - "goroutine [0-9]+ \\[running\\]"
           EOF
+          # Query fuzzing, only when the install asks for it: each query parameter of a crawled URL, one at a time,
+          # with a quote appended (a database error in the reply), then with a harmless made-up tag (the tag
+          # echoed unencoded in an HTML reply). Only the query changes: same method (GET), host and path.
+          cat > "$W/sqli.yaml" <<'EOF'
+          id: nb-sqli-error
+          info:
+            name: Database error after a quote in a query parameter
+            author: nudgebee
+            severity: high
+          http:
+            - pre-condition:
+                - type: dsl
+                  dsl:
+                    - "method == 'GET'"
+              payloads:
+                quote:
+                  - "'"
+                  - "'\""
+                  - "\""
+              fuzzing:
+                - part: query
+                  type: postfix
+                  mode: single
+                  fuzz:
+                    - "{{quote}}"
+              stop-at-first-match: true
+              matchers:
+                - type: regex
+                  name: mysql
+                  part: body
+                  regex:
+                    - "You have an error in your SQL syntax"
+                    - "check the manual that (corresponds to|fits) your (MySQL|MariaDB) server version"
+                    - "com\\.mysql\\.jdbc"
+                    - "MySqlException"
+                - type: regex
+                  name: postgresql
+                  part: body
+                  regex:
+                    - "PG::SyntaxError"
+                    - "org\\.postgresql\\.util\\.PSQLException"
+                    - "ERROR:\\s+syntax error at or near"
+                    - "unterminated quoted string at or near"
+                - type: regex
+                  name: sql-server
+                  part: body
+                  regex:
+                    - "Unclosed quotation mark after the character string"
+                    - "System\\.Data\\.SqlClient\\.SqlException"
+                    - "Microsoft\\.Data\\.SqlClient\\.SqlException"
+                - type: regex
+                  name: oracle
+                  part: body
+                  regex:
+                    - "ORA-0(0933|1756|0921)"
+                    - "quoted string not properly terminated"
+                - type: regex
+                  name: sqlite
+                  part: body
+                  regex:
+                    - "SQLITE_ERROR"
+                    - "SQLite3::SQLException"
+                    - "sqlite3\\.OperationalError"
+                    - "SQLiteException"
+                - type: regex
+                  name: generic
+                  part: body
+                  regex:
+                    - "SQLSTATE\\[[0-9A-Z]{5}\\]"
+          EOF
+          cat > "$W/xss.yaml" <<'EOF'
+          id: nb-xss-reflect
+          info:
+            name: Query parameter echoed unencoded in an HTML page
+            author: nudgebee
+            severity: medium
+          variables:
+            n: "{{rand_int(10000, 99999)}}"
+          http:
+            - pre-condition:
+                - type: dsl
+                  dsl:
+                    - "method == 'GET'"
+              payloads:
+                tag:
+                  - "'\"><nbx{{n}}>"
+              fuzzing:
+                - part: query
+                  type: postfix
+                  mode: single
+                  fuzz:
+                    - "{{url_encode(tag)}}"
+              stop-at-first-match: true
+              matchers-condition: and
+              matchers:
+                - type: word
+                  part: body
+                  words:
+                    - "{{tag}}"
+                - type: word
+                  part: content_type
+                  words:
+                    - "text/html"
+          EOF
 
           # Prints every template that sends a method other than GET or HEAD (a method: field, or the request
           # line of a raw request), or that may send to a host other than the target: an @Host override, a
@@ -419,10 +526,32 @@ definition:
           SCOPE="^$(printf '%s' "$T" | sed 's/[.[\*^$()+?{|]/\\&/g')(/|\$)"
           CT=$(step 150)
           if [ -x "$KATANA" ] && [ "$CT" -gt 30 ]; then
+          	# -sr keeps the replies on the pod's disk, so the app's route table is read from them below without
+          	# requesting anything again. They are removed once read and never reach the log.
           	timeout "$CT" "$KATANA" -u "$T" -d 3 -jc -kf all -fs fqdn -cs "$SCOPE" -ct "$(( CT - 10 ))s" -rl "$NB_RATE" -c 5 -p 1 -timeout 10 -retry 1 \
-          		-iqp -silent -nc -duc -cos "$STATE_RE" > "$W/crawl.raw" 2>/dev/null
+          		-iqp -silent -nc -duc -cos "$STATE_RE" -sr -srd "$W/resp" > "$W/crawl.raw" 2>/dev/null
           	CRAWL=ok
           fi
+
+          # A single-page app's own routes, from the route table in its JavaScript (Angular, React Router and Vue
+          # write each as path:"..."), with /#/ in front when the app routes in the URL fragment. Routes with a
+          # parameter or a wildcard are left out. They are listed, not requested: the server answers each with the
+          # same page.
+          HASH=no
+          : > "$W/client"
+          if [ -d "$W/resp" ]; then
+          	grep -rqE 'useHash:[[:space:]]*(!0|true)|HashLocationStrategy|createWebHashHistory|createHashRouter|HashRouter' "$W/resp" 2>/dev/null && HASH=yes
+          	grep -rhoE "[{,][[:space:]]*path:[[:space:]]*[\"'\`][^\"'\`]{1,100}[\"'\`]" "$W/resp" 2>/dev/null \
+          		| sed -E "s/^[{,][[:space:]]*path:[[:space:]]*.//; s/.\$//; s#^/##; s#/\$##" \
+          		| grep -E '^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$' | grep -viE "$STATE_RE" | awk '!seen[$0]++' | head -n 200 \
+          		| while IFS= read -r r; do if [ "$HASH" = yes ]; then echo "/#/$r"; else echo "/$r"; fi; done > "$W/client"
+          	# The app's own API calls with a query, such as /search?q= built in its JavaScript, for query fuzzing.
+          	grep -rhoE '/[A-Za-z0-9._~/-]{1,200}[?][A-Za-z0-9_.-]{1,40}=' "$W/resp" 2>/dev/null | grep -E '^/[A-Za-z0-9]' \
+          		| awk '!seen[$0]++' | head -n 100 > "$W/jsq" || true
+          	rm -rf "$W/resp"
+          fi
+          sed 's/^/NB_APP_SCAN_CLIENT_ROUTE /' "$W/client"
+          NCR=$(wc -l < "$W/client" | tr -d ' ')
 
           # Every route: the spec's without a path parameter, the crawled ones and the typed-in ones, then less the skipped.
           # Same host only, no query string or fragment, nothing that looks like it changes state, at most 500.
@@ -504,13 +633,52 @@ definition:
           REQ=$(grep -o '"requests":"[0-9]*"' "$W/scan.err" | tail -n 1 | tr -dc '0-9')
           ERRS=$(grep -o '"errors":"[0-9]*"' "$W/scan.err" | tail -n 1 | tr -dc '0-9')
           REQ=$(( ${REQ:-0} + PRE ))
-          finish probe=ok probe_status=$PS templates=$NT excluded=$NX crawl=$CRAWL crawled=$NC routes=$NR pages=$NP dirs=$ND files=$NF api_prefixes=$NE skipped=${SKIPPED#,} routes_timed_out=$RTO scan_exit=$RC timed_out=$TO requests=$REQ errors=${ERRS:-0}
+
+          # Query fuzzing, after the scan and only when asked: the crawled URLs on the target that carry a query and
+          # the app's API calls with a query found in its JavaScript, one per path and set of parameter names, less
+          # the skipped routes, anything that looks like it changes state and sign-in, password and token routes,
+          # at most 20. It ends by 900 seconds; the Job allows 1080.
+          FUZZ=off; NZ=0
+          AUTH_RE='(passw|pwd|token|secret|otp|2fa|mfa|verif|confirm|activat|log-?in|sign-?in|sign-?up|register|send|notif|invite|subscri)'
+          if [ "${NB_FUZZ:-false}" = true ]; then
+          	{ awk -v t="$T" 'index($0, t "/") == 1 && index($0, "?") { print substr($0, length(t) + 1) }' "$W/crawl.raw"
+          	  cat "$W/jsq" 2>/dev/null; } | sed 's/#.*//' \
+          		| grep -E '^/[A-Za-z0-9._~%/:@!$&()*+,;=-]*\?[^ ]*=' | grep -vE '(^|/)\.\.?(/|\?|$)' | grep -viE "$STATE_RE" | grep -viE "$AUTH_RE" > "$W/fuzz.all" || true
+          	: > "$W/fuzz"
+          	while IFS= read -r u; do
+          		p=${u%%\?*}
+          		if [ -s "$W/skip" ] && grep -qxF "$p" "$W/skip"; then continue; fi
+          		k="$p?$(printf '%s' "${u#*\?}" | tr '&' '\n' | sed 's/=.*//' | sort -u | tr '\n' '&')"
+          		grep -qxF "$k" "$W/fuzz.keys" 2>/dev/null && continue
+          		echo "$k" >> "$W/fuzz.keys"
+          		echo "$T$u" >> "$W/fuzz"
+          	done < "$W/fuzz.all"
+          	head -n 20 "$W/fuzz" > "$W/fuzz.urls"
+          	NZ=$(wc -l < "$W/fuzz.urls" | tr -d ' ')
+          	L=$(( 900 - $(elapsed) )); [ "$L" -gt 240 ] && L=240
+          	if [ "$NZ" -eq 0 ]; then FUZZ=no_inputs
+          	elif [ -n "$(awk -f "$W/filter.awk" "$W/sqli.yaml" "$W/xss.yaml")" ]; then FUZZ=filter_failed
+          	elif [ "$L" -lt 30 ]; then FUZZ=skipped
+          	else
+          		timeout "$L" nuclei -l "$W/fuzz.urls" -t "$W/sqli.yaml" -t "$W/xss.yaml" -dast $PIN -timeout 10 -stats -si 60 > "$W/fuzz.out" 2> "$W/fuzz.err"
+          		ZRC=$?
+          		ZREQ=$(grep -o '"requests":"[0-9]*"' "$W/fuzz.err" | tail -n 1 | tr -dc '0-9')
+          		REQ=$(( REQ + ${ZREQ:-0} ))
+          		# ran only when every input was fuzzed: a finding then closes when it is no longer seen.
+          		if [ "$ZRC" -eq 124 ] || [ "$ZRC" -eq 143 ]; then FUZZ=timed_out
+          		elif [ "$ZRC" -ne 0 ]; then FUZZ=failed
+          		elif [ "$(wc -l < "$W/fuzz" | tr -d ' ')" -gt "$NZ" ]; then FUZZ=partial
+          		else FUZZ=ran; fi
+          		strip_all < "$W/fuzz.out" | sed 's/^/NB_APP_SCAN_FINDING /'
+          	fi
+          fi
+          finish probe=ok probe_status=$PS templates=$NT excluded=$NX crawl=$CRAWL crawled=$NC client_routes=$NCR hash_router=$HASH routes=$NR pages=$NP dirs=$ND files=$NF api_prefixes=$NE skipped=${SKIPPED#,} routes_timed_out=$RTO scan_exit=$RC timed_out=$TO requests=$REQ errors=${ERRS:-0} fuzz=$FUZZ fuzz_urls=$NZ
           NB_WRAPPER_END
           WRAPPER=$(cat /tmp/wrapper.sh)
 
           jq -n --arg name "$NAME" --arg ns "$AGENT_NS" --arg image "$IMAGE" --arg katana "$KATANA_IMAGE" --arg script "$WRAPPER" \
             --argjson tlabels "$TLABELS" --arg tname "$TNAME" --arg target "$TARGET" --arg fallback "$FALLBACK" --arg rate "$RATE" \
-            --arg extra "$NB_EXTRA" --arg skip "$NB_SKIP" --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+            --arg extra "$NB_EXTRA" --arg skip "$NB_SKIP" --arg fuzz "$FUZZ" --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
             apiVersion: "batch/v1", kind: "Job",
             metadata: {
               name: $name, namespace: $ns,
@@ -519,7 +687,7 @@ definition:
             },
             spec: {
               backoffLimit: 0,
-              activeDeadlineSeconds: 900,
+              activeDeadlineSeconds: (if $fuzz == "true" then 1080 else 900 end),
               ttlSecondsAfterFinished: 93600,
               template: {
                 metadata: {labels: {"app.kubernetes.io/managed-by": "nudgebee-app-scan"}},
@@ -527,7 +695,7 @@ definition:
                   restartPolicy: "Never",
                   automountServiceAccountToken: false,
                   enableServiceLinks: false,
-                  volumes: [{name: "tools", emptyDir: {sizeLimit: "100Mi"}}],
+                  volumes: [{name: "tools", emptyDir: {sizeLimit: "100Mi"}}, {name: "work", emptyDir: {sizeLimit: "1Gi"}}],
                   initContainers: [{
                     name: "katana", image: $katana,
                     command: ["cp", "/usr/local/bin/katana", "/opt/nb-tools/katana"],
@@ -538,8 +706,8 @@ definition:
                   containers: [{
                     name: "scan", image: $image,
                     command: ["/bin/sh", "-c", $script],
-                    env: [{name: "NB_TARGET", value: $target}, {name: "NB_FALLBACK", value: $fallback}, {name: "NB_RATE", value: $rate}, {name: "NB_EXTRA", value: $extra}, {name: "NB_SKIP", value: $skip}],
-                    volumeMounts: [{name: "tools", mountPath: "/opt/nb-tools", readOnly: true}],
+                    env: [{name: "NB_TARGET", value: $target}, {name: "NB_FALLBACK", value: $fallback}, {name: "NB_RATE", value: $rate}, {name: "NB_EXTRA", value: $extra}, {name: "NB_SKIP", value: $skip}, {name: "NB_FUZZ", value: $fuzz}],
+                    volumeMounts: [{name: "tools", mountPath: "/opt/nb-tools", readOnly: true}, {name: "work", mountPath: "/tmp/nb-app-scan"}],
                     resources: {requests: {memory: "600Mi"}, limits: {memory: "1Gi"}},
                     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
                   }]

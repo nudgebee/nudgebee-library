@@ -5,8 +5,8 @@
 summary: Read the state and results of the app scans start_scan started.
 slug: app_scan__collect_scans
 name: "Collect app scan results"
-description: "Lists the app scan Jobs in the agent's namespace: running, or done with outcome (ok, unreachable, crashed, failed), findings, routes requested signed out and notes. Makes no change."
-version: 1.0.0
+description: "Lists the app scan Jobs in the agent's namespace: running, or done with outcome (ok, unreachable, crashed, failed), findings, routes requested signed out, the single-page app's own routes, whether query fuzzing ran, and notes. Makes no change."
+version: 1.1.0
 definition:
   version: "v1"
   triggers:
@@ -27,7 +27,7 @@ definition:
           FOLDERS = [("/http/exposures/", "exposure"), ("/http/misconfiguration/", "misconfiguration"),
                      ("/http/exposed-panels/", "exposed_panel"), ("/http/technologies/", "technology")]
           OWN = {"nb-dir-listing": "exposure", "nb-backup-file": "exposure", "nb-cors-reflect": "misconfiguration",
-                 "nb-error-disclosure": "misconfiguration"}
+                 "nb-error-disclosure": "misconfiguration", "nb-sqli-error": "injection", "nb-xss-reflect": "injection"}
           # A file the crawl found linked, usually in a directory listing, whose name says it is a backup, a key
           # store or configuration. Specs are left out: they are meant to be read.
           LISTED = re.compile(r"(\.(bak|old|orig|swp|backup|sql|kdbx|key|pem|env|ya?ml|pyc|log|zip|tar|t?gz|7z)|~)$", re.I)
@@ -61,11 +61,16 @@ definition:
 
           def parse(log, base):
               r = {"outcome": "crashed", "findings": [], "severity_counts": {}, "routes": [], "spec": None,
-                   "notes": [], "findings_dropped": 0}
+                   "client_routes": [], "notes": [], "findings_dropped": 0}
               result, seen = None, set()
               for raw in log.splitlines():
                   if raw.startswith("NB_APP_SCAN_RESULT "):
                       result = fields(raw[len("NB_APP_SCAN_RESULT "):])
+                      continue
+                  if raw.startswith("NB_APP_SCAN_CLIENT_ROUTE "):
+                      route = raw[len("NB_APP_SCAN_CLIENT_ROUTE "):].strip()
+                      if route.startswith("/") and route not in r["client_routes"]:
+                          r["client_routes"].append(route)
                       continue
                   for prefix in ("NB_APP_SCAN_FINDING ", "NB_APP_SCAN_ROUTE ", "NB_APP_SCAN_SPEC "):
                       if not raw.startswith(prefix):
@@ -83,7 +88,9 @@ definition:
                           category = OWN.get(j.get("template-id", "")) or next((c for f, c in FOLDERS if f in path), "other")
                           f = {"template_id": j.get("template-id", ""), "name": info.get("name", ""), "severity": sev,
                                "category": category, "matcher_name": j.get("matcher-name", ""), "route": route_of(url, base)}
-                          key = (f["template_id"], f["matcher_name"], f["route"])
+                          if j.get("fuzzing_parameter"):
+                              f["parameter"] = str(j["fuzzing_parameter"])[:100]
+                          key = (f["template_id"], f["matcher_name"], f["route"], f.get("parameter", ""))
                           if key not in seen:
                               seen.add(key)
                               r["findings"].append(f)
@@ -127,7 +134,19 @@ definition:
               r.update({"crawl": result.get("crawl", ""), "crawled_urls": num(result.get("crawled")),
                         "routes_requested": num(result.get("routes")), "pages_checked": num(result.get("pages")),
                         "folders_checked": num(result.get("dirs")), "files_checked": num(result.get("files")),
-                        "api_prefixes_checked": num(result.get("api_prefixes")), "request_errors": num(result.get("errors"))})
+                        "api_prefixes_checked": num(result.get("api_prefixes")), "request_errors": num(result.get("errors")),
+                        "hash_router": result.get("hash_router") == "yes",
+                        "fuzz": result.get("fuzz", "off"), "fuzz_urls": num(result.get("fuzz_urls"))})
+              fuzz_notes = {
+                  "no_inputs": "query fuzzing was on, but neither the crawl nor the app's JavaScript gave a URL with a query on the target, so nothing was fuzzed",
+                  "partial": "query fuzzing covered the first 20 URLs with a query; the rest were not fuzzed",
+                  "failed": "query fuzzing stopped with an error; its results are incomplete",
+                  "skipped": "query fuzzing was left out: the scan used its time",
+                  "timed_out": "query fuzzing stopped at its time limit; some parameters were not fuzzed",
+                  "filter_failed": "query fuzzing was left out: its templates did not pass the GET-only filter",
+              }
+              if r["fuzz"] in fuzz_notes:
+                  r["notes"].append(fuzz_notes[r["fuzz"]])
               if result.get("crawl") == "unavailable":
                   r["notes"].append("the crawler could not be downloaded or did not match its checksum; only fixed paths and listed routes were scanned")
               if result.get("skipped"):

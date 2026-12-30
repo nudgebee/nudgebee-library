@@ -13,22 +13,30 @@ internet would reach it.
    or against `https://<host>` (plain http only when the host's Ingress has no TLS and https gives no answer):
    - first a crawl with Katana (`ghcr.io/nudgebee/katana`, v1.9.0, MIT): same host only, links, JavaScript, robots.txt and sitemap.xml, depth 3, at most 500
      routes, no query strings, and nothing that looks like logout, delete, reset or payment. Each route is then
-     requested once; headers, cookies and CORS are checked on up to 50 pages; each folder is checked for a directory
+     requested once. A single-page app's own pages are read from the route table in its JavaScript (Angular,
+     React Router, Vue), from replies the crawl already has, and listed - including pages no link shows a
+     signed-out visitor, such as an admin page. Headers, cookies and CORS are checked on up to 50 pages; each folder is checked for a directory
      listing; up to 60 files for `.bak`, `~`, `.old`, `.orig` and `.swp` copies; and one made-up path under each API
      prefix for a stack trace;
    - signed out, with GET and HEAD requests only. Templates that send any other method, or that send to another
      host, are left out before the scan;
    - both images pinned by digest, no interactsh callbacks, redirects followed on the same host only, and the app's OpenAPI or Swagger spec read
      for its routes but never its servers;
-   - no Kubernetes token in the pod, 600Mi to 1Gi of memory, at most 15 minutes, and the Job removes itself 26 hours
-     after it ends;
+   - with **Fuzz query parameters** on (off by default), after the scan: the query parameters of up to 20 URLs -
+     crawled, or API calls with a query found in the app's JavaScript, less sign-in, password, token and send
+     routes - one at a time, with a quote added (a database error in the reply means SQL injection) and with a made-up
+     tag added (the tag echoed unencoded in an HTML page means cross-site scripting). GET only, same host and path,
+     same rate, at most 4 minutes. A GET that saves what it is sent keeps the quote or the tag;
+   - no Kubernetes token in the pod, 600Mi to 1Gi of memory, at most 15 minutes (18 with fuzzing), and the Job
+     removes itself 26 hours after it ends;
    - its log keeps no request, response, query string or value the app answered.
 
 An app it can't reach, or a scan that crashes, is listed as not checked, never as clean. A finding closes once a
 later scan no longer finds it.
 
-What it does not check: anything behind sign-in, injection, logic flaws, cross-site scripting, server-side request
-forgery, or anything that needs a request other than GET or HEAD.
+What it does not check: anything behind sign-in, logic flaws, injection other than the query fuzzing above (blind
+SQL injection, form fields, headers), DOM-only cross-site scripting, routes an app adds at run time or by file name
+(Next.js), server-side request forgery, or anything that needs a request other than GET or HEAD.
 
 ## Before installing
 - **Non-production accounts only.** The install refuses an account whose changes don't run without asking.

@@ -1,8 +1,8 @@
 schema: bee/v1
 name: app_scan                           # canonical: snake_case, fixed forever
 display_name: App Security Scan
-version: 0.1.2
-description: Scans the web apps you list in a non-production cluster, signed out - by their Service inside the cluster, or by a public host of the cluster's Ingresses - for what anyone could open without signing in - admin panels, open APIs, exposed files and misconfiguration - with GET and HEAD requests only. Lists each finding on its page and opens a ticket for it if you give it a tracker. It never sends a request that could change the app, and never scans a production account.
+version: 0.2.0
+description: Scans the web apps you list in a non-production cluster, signed out - by their Service inside the cluster, or by a public host of the cluster's Ingresses - for what anyone could open without signing in - admin panels, open APIs, exposed files and misconfiguration - with GET and HEAD requests only. Lists a single-page app's own routes, and when you turn it on, fuzzes query parameters for SQL injection and cross-site scripting. Lists each finding on its page and opens a ticket for it if you give it a tracker. It never sends a request that could change the app, and never scans a production account.
 author: { name: Nudgebee }
 
 install:
@@ -41,6 +41,11 @@ settings:
     title: Routes never to request
     description: "One per line as namespace/service /path or host /path, for a route that does something on a GET."
     default: ""
+  fuzz_query_params:
+    type: boolean
+    title: Fuzz query parameters
+    description: "After the scan, fuzz the query parameters of up to 20 URLs of each app - crawled, or API calls with a query found in its JavaScript, less sign-in, password, token and send routes - for SQL injection (a quote, then a database error in the reply) and cross-site scripting (a made-up tag echoed back unencoded), one parameter at a time, with GET requests at the same rate. It adds about 4 minutes to a scan. A GET that saves what it is sent, such as a search history, keeps the quote or the tag. Off by default."
+    default: false
   tracker_project:
     type: string
     title: Ticket project
@@ -63,7 +68,7 @@ output:                                  # summary, evidence and runs are built 
       type: object
       properties:
         target: { type: string }
-        check: { type: string, enum: [exposure, misconfiguration, exposed_panel] }
+        check: { type: string, enum: [exposure, misconfiguration, exposed_panel, injection] }
       required: [target, check]
   skipped:
     type: array
@@ -79,7 +84,7 @@ output:                                  # summary, evidence and runs are built 
       type: object
       properties:
         target: { type: string }
-        check: { type: string, enum: [exposure, misconfiguration, exposed_panel] }
+        check: { type: string, enum: [exposure, misconfiguration, exposed_panel, injection] }
         severity: { enum: [warning, critical] }
         title: { type: string }
         detail: { type: string }
@@ -99,7 +104,8 @@ output:                                  # summary, evidence and runs are built 
       required: [target, state]
 
 # One finding per app and kind of problem (target namespace/service, or the host), re-reported every run until a
-# scan no longer finds it. Every app a collected scan covered lists all three checks, so a fixed problem closes.
+# scan no longer finds it. Every app a collected scan covered lists all three checks, and injection only when that
+# scan fuzzed its query parameters, so a fixed problem closes and turning fuzzing off closes nothing.
 # An app whose scan could not run or reach it is a gap, never clean.
 findings:
   checked_field: checked
@@ -110,4 +116,4 @@ budget:
   # Uncached input + output per run; input read from the prompt cache does not count.
   max_tokens_per_run: 200000
   max_runs_per_day: 6
-  timeout: 15m                           # it never waits for a scan: results come in on the next run
+  timeout: 15m                           # it never waits for a scan (up to 18 minutes with fuzzing): results come in on the next run
