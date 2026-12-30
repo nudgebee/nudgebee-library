@@ -12,7 +12,7 @@ summary: Review one pull request and post one comment-only review.
 slug: code_review__review_pr
 name: "Review a pull request"
 description: "Reads a pull request and the repository's review rules at its base, has the code agent review the change, and posts one comment-only review: a summary, then comments on the changed lines."
-version: 1.2.1
+version: 1.3.0
 definition:
   version: "v1"
   inputs:
@@ -24,6 +24,8 @@ definition:
     - { id: max_comments, type: number, required: false, default: 20, description: "Most comments in the review (default 20)" }
     - { id: max_lines, type: number, required: false, default: 50000, description: "Changed lines above which the pull request is not reviewed (default 50000)" }
     - { id: suspects_model, type: string, required: false, default: "", description: "The suspects_model setting; empty for the default model" }
+    - { id: focus, type: string, required: false, default: "", description: "What this one review was asked to look at, in the words of the comment; empty when it named only lenses or nothing. Cut at 1000 characters" }
+    - { id: team_instructions, type: string, required: false, default: "", description: "The team_instructions setting, for every review; cut at 4000 characters" }
     - { id: dry_run, type: boolean, required: true, description: "true: review the pull request but post nothing on GitHub; false: post the review" }
   triggers:
     - type: manual
@@ -63,9 +65,10 @@ definition:
         pr_number: "{{ Inputs.pr_number }}"
         lenses: "{{ Inputs.lenses | join(',') }}"
         suspects_model: "{{ Inputs.suspects_model | default('') }}"
+        focus: "{{ Inputs.focus | default('') | trim | truncate(1000) }}"
         settings:
           max_comments: "{{ Inputs.max_comments | default(20) | int }}"
-          extra_instructions: "{% if Inputs.lens_map %}For files matching these globs, also apply the lenses named (glob:lens+lens;…): {{ Inputs.lens_map }}{% endif %}"
+          extra_instructions: "{% if Inputs.lens_map %}For files matching these globs, also apply the lenses named (glob:lens+lens;…): {{ Inputs.lens_map }}{% endif %}{% if Inputs.team_instructions | default('') | trim %}{% if Inputs.lens_map %}\n\n{% endif %}{{ Inputs.team_instructions | trim | truncate(4000) }}{% endif %}"
       timeout: "25m"
     - id: post
       type: scm.github.pr_review

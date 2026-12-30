@@ -2,7 +2,7 @@ schema: bee/v1
 name: code_review                        # canonical: snake_case, fixed forever
 display_name: Code Review
 version: 0.4.2
-description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository) can ask for one kind with /nubi review security, and can start with a dry run that posts nothing.
+description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository), can give it instructions for every review, can ask for one kind or one concern with /nubi review security check the migration is safe, and can start with a dry run that posts nothing.
 author: { name: Nudgebee }
 
 install:
@@ -59,6 +59,14 @@ settings:
     title: Largest change reviewed
     description: Changed lines (added plus removed) above which it answers that the pull request is too large instead of reviewing it.
     default: 50000
+  # The run message lists the settings in the order of their keys, on one line. This key sorts last, so free text in
+  # it can't be read as another setting: keep it the last one.
+  team_instructions:
+    type: string
+    multiline: true
+    title: Review instructions
+    description: "What every review should know or look out for, in your own words, up to 4000 characters. It is added to the review focus, and doesn't replace it. Example: We support Postgres 13, so flag newer SQL. Don't comment on generated clients."
+    default: ""
 
 output:                                  # summary, evidence and runs are built in
   verdict: { enum: [reviewed, dry_run, nothing_to_review, too_large, turned_off, not_allowed, failed] }

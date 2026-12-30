@@ -1,0 +1,9 @@
+name: "A misspelled lens - focus, not a lens"
+trigger: fixtures/asked-typo.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["correctness", "security"]
+      focus: "securty"

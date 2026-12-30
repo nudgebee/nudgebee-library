@@ -1,0 +1,9 @@
+name: "Text that names a lens later on - it stays focus"
+trigger: fixtures/asked-text-names-lens.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["correctness", "security"]
+      focus: "check the performance of the export"

@@ -1,0 +1,8 @@
+name: "Only lens names - those lenses, no focus"
+trigger: fixtures/asked-lenses.json
+expect:
+  verdict: reviewed
+  runs: [review_pr]
+  inputs:
+    review_pr:
+      lenses: ["security", "design"]

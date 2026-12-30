@@ -16,7 +16,7 @@ bees:
   - name: code_review
     source: ./bees/code_review
     version: 0.4.2
-    checksum: b14fdff4cd76ba19c43ef12b4b42e2236d43cad55d29960d624168c53049dfa1
+    checksum: 658afa29a17540c9e537d7606f915f3895935e5f29fcbbdb7920243e0f987e6e
     tags: [github, code-review]
   - name: recurring_issue_hunter
     source: ./bees/recurring_issue_hunter

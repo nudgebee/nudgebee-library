@@ -15,7 +15,7 @@ triggers:
       message: >-
         Review asked on {{ webhook.repository.full_name }}#{{ webhook.issue.number | int }}
         by {{ webhook.comment.user.login }} (comment {{ webhook.comment.id | int }}):
-        {{ webhook.comment.body | truncate(200) }}
+        {{ webhook.comment.body | truncate(1000) }}
     # Keyed on the comment, so asking again always gets a new review; only a redelivered webhook is dropped.
     dedupe: "{{ webhook.repository.full_name }}#{{ webhook.issue.number }}:{{ webhook.comment.id }}"
     window: 24h
