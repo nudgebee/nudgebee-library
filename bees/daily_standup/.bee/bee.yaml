@@ -1,8 +1,8 @@
 schema: bee/v1
 name: daily_standup                      # canonical: snake_case, fixed forever
 display_name: Daily Standup
-version: 0.13.0
-description: Runs the team's daily standup over Slack direct messages. Every working morning at 10:00 IST it asks each person the standup questions one at a time and posts their update to the standup channel as soon as they finish; anyone who hasn't answered by 16:00 gets one reminder, and a Today view shows who has answered. After the 23:00 deadline it records each person's update, blockers, missed days and monthly attendance, and the team's reply rate, on the task agent's dashboard. People can mark themselves out of office with a button and edit their posted update until 23:00, and a weekly summary per person comes on the last working day of the week, on the dashboard and in the standup channel.
+version: 0.14.0
+description: Runs the team's daily standup over Slack direct messages. Every working morning at 10:00 IST it asks each person the standup questions one at a time and posts their update to the standup channel as soon as they finish; anyone who hasn't answered by 16:00 gets one reminder, and a Today view shows who has answered. After the 23:00 deadline it records each person's update, blockers, missed days and monthly attendance, and the team's reply rate, on the task agent's dashboard. People can mark themselves out of office with a button and edit their posted update until 23:00, and a weekly summary per person comes on the first working morning after the week, on the dashboard and in the standup channel.
 author: { name: Nudgebee }
 
 install:
@@ -39,7 +39,7 @@ settings:
     default: ""
 
 output:                                  # summary, evidence and runs are built in
-  verdict: { enum: [asked, today, closed, partial, skipped, none] }
+  verdict: { enum: [asked, today, weekly, closed, partial, skipped, none, failed] }
   checked:
     type: array
     items:
@@ -89,8 +89,8 @@ memory:
   plan_field: plan
   plan_from: schedule
 
-# One row a day per (person, check). Every person's checks are in `checked` on every run that
-# closes a day, so a check with nothing to say that day is ok. The scheduled morning run, and a
+# One row a day per (person, check). Every person's checks, except `weekly_summary` (the morning run
+# writes it), are in `checked` on every run that closes a day, so a check with nothing to say that day is ok. The scheduled morning run, and a
 # scheduled run on a day that isn't a working day, list every check but `blocker` and `today` with
 # no findings, so a day never shows the day before's update or warnings again; an open blocker stays
 # open. `today` is the Today view: the morning run fills it, the 16:30 run updates it, and the close
@@ -113,6 +113,6 @@ findings:
 
 budget:
   # Uncached input + output per run; input read from the prompt cache does not count.
-  max_tokens_per_run: 200000             # a week's last Close reads every run of the week
+  max_tokens_per_run: 200000             # the weekly summary reads every run of the week
   max_runs_per_day: 12                   # the ask, today and close runs plus runs by hand
   timeout: 15m

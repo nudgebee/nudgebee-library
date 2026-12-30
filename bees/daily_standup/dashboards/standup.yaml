@@ -162,13 +162,13 @@ definition:
             limit: 300
     - id: 7
       title: Weekly summaries
-      description: Each person's week, written at the close of the week's last working day from every update that week - done by area, in progress, open blockers, and days replied.
+      description: Each person's week, written on the first working morning after it from every update that week - done by area, in progress, open blockers, and days replied.
       type: table
       datasource: nudgebee
       grid_pos: { x: 0, y: 33, w: 12, h: 10 }
       options:
-        empty_state: { title: No weekly summary yet, description: Written at the close of the week's last working day. }
-        columns: [{ name: day, title: Week ending, format: date }, { name: target, title: Person }, { name: detail, title: Summary, format: markdown }]
+        empty_state: { title: No weekly summary yet, description: Written on the first working morning after the week. }
+        columns: [{ name: day, title: Written on, format: date }, { name: target, title: Person }, { name: detail, title: Summary, format: markdown }]
       targets:
         - ref_id: A
           time_column: day

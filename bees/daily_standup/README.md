@@ -24,14 +24,15 @@ On each working day:
    dashboard who replied, who didn't and who was out of office, and each person's update: what they got
    done, what they're working on, and their blockers. Each missed day is listed on its own, and each
    person's attendance for the month so far is counted. A blocker stays open until the person says it's
-   resolved.
-5. **On the week's last working day, sums up the week** on the dashboard and in the standup channel, once:
-   for each person it reads every update of the week (not just the latest) and writes what they got done
+   resolved, or answers "no" to the blocker question, which shows them the ones still open.
+5. **On the first working morning after a week, sums up that week**, right after asking, on the
+   dashboard and in the standup channel, once: for each person it reads every update of the week (not just the latest) and writes what they got done
    grouped by area, what is still in progress, open blockers, and how many of the days they were asked they
    replied. That one post is the only thing the task agent itself posts.
 
 **Out of office:** a person presses **Out of office today** under the first question or the reminder (today only),
-or answers "ooo until <date>", or an admin lists planned leave in the **Out of office** setting. Someone out of office
+or says "ooo" at the start of their answer ("ooo until <date>"), or an admin lists planned leave in the
+**Out of office** setting. Someone out of office
 today gets no more questions, and the channel post just says they're out of office. Out-of-office days are not
 counted as missed, and a person on planned leave isn't asked.
 
@@ -43,6 +44,10 @@ as missed. They're listed with Slack's reason under **Questions not delivered** 
 
 **Asking again:** run the task agent by hand and ask it to ask someone again ("ask alice again"). The 23:45
 close reads every run of that day, so an answer to the second ask counts.
+
+**When the morning run failed:** press **Run now**. It asks everyone, and the Today view and the 23:45 close find
+that run. Pressing it again the same day only updates the Today view. The very first day after an install is the
+exception: the close finds a run by hand through an earlier day's, and there isn't one yet.
 
 **Who has answered:** run the task agent by hand during the day ("who has answered?") to bring the Today view
 up to date before 16:30 or after.
@@ -87,6 +92,21 @@ stored update reads them back. Updates stored before 0.9.0 keep the escaped text
 - A close reads a day's answers in one tool call, which holds up to about 50 people at typical answer lengths. A
   larger team's close fails instead of recording part of the team.
 - The Person picker lists every name in the account's task agent findings until the platform release with scoped dashboard variables is installed; after that, an install or update of this bee lists only its own people.
+
+## 0.14.0
+- A day whose questions were started by hand is recorded. Only scheduled runs keep the plan, so when the morning
+  run failed and someone pressed Run now, the Today view and the close said nobody had been asked and dropped
+  everyone's answers. They now look for the day's `ask_all` runs through an earlier day's workflow ID. Someone a
+  run by hand didn't ask is "not asked", not missed.
+- `ask_all` 1.3.0: the blocker question shows the person's open blockers, and "no" closes them; before, one stayed
+  open until the person said that very blocker was resolved. When the plan question went unanswered, the blocker
+  question says so, and a late plan typed there is kept as their plan, not opened as a blocker.
+- Only an answer that says "ooo" near its start ("ooo until Friday", "sick today, ooo") means out of office. "ooo"
+  anywhere used to, so "back from ooo, fixed the export" lost its update and skipped the other questions.
+- The weekly summary is written and posted on the first working morning after the week, just after the 10:00
+  questions, not at 23:45 on the week's last working day. If that morning's run fails, the next one writes it.
+  After the upgrade the first one covers the first week that ends after it.
+- A run that couldn't read the answers can now report `failed`: the output didn't allow that word.
 
 ## 0.13.0
 - The close reads each day's answers whole. It used to read the run's full record, which for a team of more than
