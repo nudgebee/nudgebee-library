@@ -1,0 +1,14 @@
+# Once a day at 07:00 UTC, in plain code: check_releases gives the run's answer and no model runs. A person can also
+# start the check by hand, or ask about a release in chat: "@helm_chart_check is grafana in monitoring out of date?"
+triggers:
+  - name: daily
+    type: schedule
+    params:
+      cron: "0 7 * * *"
+      evidence: "Daily check of the Helm releases in this cluster."
+    dedupe: "daily"
+    window: 12h
+    precheck:
+      automation: check_releases
+  - name: chat
+    type: chat

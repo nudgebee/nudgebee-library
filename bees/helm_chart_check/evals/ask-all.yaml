@@ -1,0 +1,4 @@
+name: A question about all releases is answered from the last daily check
+trigger: fixtures/ask-all.json
+expect:
+  verdict: answered

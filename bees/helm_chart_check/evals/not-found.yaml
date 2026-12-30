@@ -1,0 +1,5 @@
+name: A name that is no Helm release
+trigger: fixtures/not-found.json
+expect:
+  verdict: not_found
+  runs: [check_releases]

@@ -48,3 +48,8 @@ bees:
     version: 0.1.0
     checksum: 201a518426504b6244b3a6345bd4a60da38f02f455438b39ebf95ad541a48de0
     tags: [aws, security, access, tickets]
+  - name: helm_chart_check
+    source: ./bees/helm_chart_check
+    version: 0.1.0
+    checksum: 72d97ffb8b2a509bbe5f9a306e53c694ee461f94bab3aa5d98ca3131f84f71d6
+    tags: [kubernetes, helm, upgrade]

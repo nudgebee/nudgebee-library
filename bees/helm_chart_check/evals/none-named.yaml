@@ -1,0 +1,4 @@
+name: No release named
+trigger: fixtures/none-named.json
+expect:
+  verdict: none_named
