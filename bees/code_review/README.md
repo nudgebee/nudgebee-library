@@ -81,7 +81,9 @@ reviews come back empty.
 - Not reviewed when opened: drafts, pull requests by Dependabot or Renovate, and those into another branch than the
   default one. A member can still ask. Changes to only docs, lock or generated files get no review.
 - Pull requests over **Largest change reviewed** lines (default 50000) get a note instead of a review.
-- 200 runs a day, and 20 more started by hand. A pull request opened in a repository that isn't listed, or while
+- 200 runs a day on each account or environment, or what **Reviews per day** says (at most 1000), and 20 more started
+  by hand. The day is a UTC day. Pull requests and `/nubi review` comments over the limit are skipped, not queued: raise
+  the limit or wait for the next day, then ask with `/nubi review`. Older servers always use 200. A pull request opened in a repository that isn't listed, or while
   **Review pull requests when they are opened** is `off`, uses one too: leave **Pull requests** out of the webhook
   instead of choosing `off` for long. Reviews run one at a time; one that waits more than 10 minutes for its turn fails, and can be
   asked for again.

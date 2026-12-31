@@ -1,7 +1,7 @@
 schema: bee/v1
 name: code_review                        # canonical: snake_case, fixed forever
 display_name: Code Review
-version: 0.4.2
+version: 0.4.3
 description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository), can give it instructions for every review, can ask for one kind or one concern with /nubi review security check the migration is safe, and can start with a dry run that posts nothing.
 author: { name: Nudgebee }
 
@@ -59,6 +59,11 @@ settings:
     title: Largest change reviewed
     description: Changed lines (added plus removed) above which it answers that the pull request is too large instead of reviewing it.
     default: 50000
+  max_runs_per_day:
+    type: number
+    title: Reviews per day
+    description: "The most runs it starts on its own in one UTC day on each account or environment, from 1 to 1000. Each pull request opened and each /nubi review counts as one. Pull requests and requests over the limit are skipped, not queued: raise the limit or wait for the next day, then ask with /nubi review. Runs started by hand have their own limit."
+    default: 200
   # The run message lists the settings in the order of their keys, on one line. This key sorts last, so free text in
   # it can't be read as another setting: keep it the last one.
   team_instructions:
@@ -116,5 +121,6 @@ budget:
   # Uncached input + output per run; input read from the prompt cache does not count. The review itself runs in
   # the code agent and is not counted here.
   max_tokens_per_run: 60000
+  # The default of the max_runs_per_day setting. Servers that don't read that setting use this number.
   max_runs_per_day: 200                  # one for each pull request opened, and one for each time someone asks
   timeout: 35m                           # outlasts the review step (30m)
