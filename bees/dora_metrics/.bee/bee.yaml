@@ -1,7 +1,7 @@
 schema: bee/v1
 name: dora_metrics                      # canonical: snake_case, fixed forever
 display_name: DORA Metrics
-version: 0.4.0
+version: 0.4.1
 description: Reports the four classic DORA metrics for this cluster once a week (deployment frequency, lead time for changes, change failure rate of changes, and time to restore of every HIGH alert), with the deploys and alerts behind each number and what changed since last week.
 author: { name: Nudgebee }
 

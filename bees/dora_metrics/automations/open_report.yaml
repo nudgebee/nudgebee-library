@@ -4,7 +4,7 @@ summary: Open the DORA report issue for one cluster.
 slug: dora_metrics__open_report
 name: "Open the DORA report issue"
 description: "Creates the issue that holds one cluster's weekly DORA numbers."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -21,4 +21,9 @@ definition:
         project_key: "{{ Inputs.project_key }}"
         title: "{{ Inputs.title }}"
         description: "{{ Inputs.description }}"
+  output:
+    result: created
+    # The task agent comments on this issue in the same run.
+    ticket_id: "{{ Tasks.create.output.ticket_id }}"
+    links: '[{"label": "Report issue", "url": "{{ Tasks.create.output.url }}"}]'
   timeout: "2m"

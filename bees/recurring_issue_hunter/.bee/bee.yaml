@@ -1,7 +1,7 @@
 schema: bee/v1
 name: recurring_issue_hunter            # canonical: snake_case, fixed forever
 display_name: Recurring Issue Hunter
-version: 0.3.1
+version: 0.3.2
 description: Once a week, finds the problems that keep coming back on this account (the same alert on the same workload, resource or fleet, week after week), works out why, and lists each with the evidence and a proposed fix, ready to become a ticket from this page.
 author: { name: Nudgebee }
 

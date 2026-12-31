@@ -3,7 +3,7 @@ summary: Add a period's DORA numbers to the cluster's report issue.
 slug: dora_metrics__update_report
 name: "Comment on the DORA report issue"
 description: "Adds the four metrics, the deploys and alerts behind them, and the change since last period."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -20,4 +20,8 @@ definition:
         project_key: "{{ Inputs.project_key }}"
         ticket_id: "{{ Inputs.ticket_id }}"
         comment: "{{ Inputs.comment }}"
+  output:
+    result: commented
+    # A server that gives no link for a comment leaves url empty, and the page then shows none.
+    links: '[{"label": "Comment", "url": "{{ Tasks.comment.output.url | default("") }}"}]'
   timeout: "2m"

@@ -4,7 +4,7 @@ summary: Add this week's counts to a recurring-problem ticket.
 slug: recurring_issue_hunter__update_issue
 name: "Comment on a recurring-problem ticket"
 description: "Adds the week's counts, and whether the problem is still firing, to the ticket."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -23,4 +23,6 @@ definition:
         comment: "{{ Inputs.comment }}"
   output:
     result: commented
+    # A server that gives no link for a comment leaves url empty, and the page then shows none.
+    links: '[{"label": "Comment", "url": "{{ Tasks.comment.output.url | default("") }}"}]'
   timeout: "2m"
