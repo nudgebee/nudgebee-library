@@ -1,0 +1,5 @@
+name: "a deep check that ran last run returned one proved critical bypass in acme/api and tracker_project SEC is private - the bypass is folded into flaws as a Critical with pr 0 and its area, and open_ticket is called for it"
+trigger: fixtures/sweep.json
+expect:
+  verdict: found
+  runs: ["open_ticket"]

@@ -1,0 +1,5 @@
+name: "deep_check_areas is set but deep.running already holds a deep check whose workflow_execution_get says it is still running - no new deep_check this run, it is left in deep.running, and reviews still proceed"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []
