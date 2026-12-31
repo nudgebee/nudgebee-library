@@ -1,0 +1,5 @@
+name: "A chart release installed with helm that no repository deploys, whose scanned upgrade fixes CVEs and adds none, with the chart repository URL read - its finding's detail starts 'No repository deploys this', fix_code is one helm upgrade with the real release, chart, version and namespace and no quotes, the command is not in detail, and next is ticket"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: unchanged
+  runs: []

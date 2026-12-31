@@ -64,7 +64,17 @@ gives its markers to the whole release: go to step 4 with them.
   - For a Helm value, it's the values file named in step 2 or 3, or `values.yaml` in the chart directory.
 - Read the whole file before changing it. A change is an exact replacement: copy the `old` text from the file exactly, whitespace included, and make sure it occurs only once. Change only what must change.
 
-## 5. Report
+## 5. The command, when there is no repo
+- Installed with `helm`: `helm upgrade <release> <chart> --repo <chart repository URL> --version <chart version> -n <namespace> --reset-then-reuse-values`
+  (Helm 3.14 or newer: the new chart's defaults, with the values this release overrides kept). An OCI
+  chart is `oci://<registry>/<path>/<chart>` with no `--repo`. The release and chart name come from
+  `helm list`, the version is the one chosen for the fix, and the chart repository URL is one you read (the
+  chart's own README or `Chart.yaml`, or the project's install page in its repository). `helm list`
+  doesn't show it, so without it there is no command: say so, never guess the URL.
+- Applied with `kubectl`: `kubectl set image <kind>/<name> <container>=<new image> -n <namespace>` when the
+  image is all that changes. Say that the manifest it was applied from needs the same change.
+
+## 6. Report
 Report:
 - the manager (ci_annotation, argocd, flux, helm, kubectl or unknown);
 - repo, ref, path and file;

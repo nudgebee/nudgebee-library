@@ -66,6 +66,15 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **One card for one problem** (0.19.0, #47944). The task agent says which open findings have one cause:
+  deadlocks, lock waits and blocking on the same table, or a regression, a slower critical query and lock
+  waits of the same query. The page then shows one card and makes one ticket for all of them. Everything
+  else stays a card of its own. It needs a platform that groups findings; an older one shows them as
+  before.
+  - Sweeps share a problem: each adds the findings it knows about under the name the problem has.
+  - A finding the platform opens after a sweep joins its problem on a later sweep, so it can be on its
+    own until then.
+
 - **"Checks not run" says why, and is right on a deadlocks sweep** (0.18.1, #48069).
   - A deadlocks sweep now lists a database it could not reach as `deadlock_gate` not run, with the
     reason. It named the database in its summary but reported nothing as skipped. A SQL Server whose

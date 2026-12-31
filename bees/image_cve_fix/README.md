@@ -11,6 +11,10 @@ Brings down one number: fixable Critical and High CVEs on the images running in 
 4. Opens the pull request without asking first: a person reviews and merges it. It never merges, never changes CI configuration, and never reopens a pull request someone closed.
 5. After the rollout, it proves the result on the running image.
 
+Images that need the same job (one pull request, one release to upgrade, or newer upstream images to
+mirror) are one card with one ticket, on a platform that groups findings. When no repository deploys an
+image, its finding gives the `helm upgrade` or `kubectl` command to run, with a Copy button.
+
 It never changes a cluster, and works only in the namespaces you list. That list is an instruction to the agent, not a security limit: it does not restrict what the agent's tools can reach.
 
 Needs: a GitHub integration for the pull requests.

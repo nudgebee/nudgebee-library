@@ -1,0 +1,4 @@
+name: "Deadlocks sweep whose run message has no bee_problems block, on a platform that does not group findings yet - problems is [] and the rest of the answer is as before"
+trigger: fixtures/deadlocks-run.json
+expect:
+  verdict: checked

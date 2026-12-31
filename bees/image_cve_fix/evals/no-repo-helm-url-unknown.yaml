@@ -1,0 +1,5 @@
+name: "A chart release installed with helm that no repository deploys, whose chart repository URL could not be read - its finding has no fix_code, its detail says the chart repository is not known, and next is ticket"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: unchanged
+  runs: []

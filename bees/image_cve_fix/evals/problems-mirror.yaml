@@ -1,0 +1,5 @@
+name: "Three images whose next step is mirroring a newer upstream release and one own image that waits for its pull request, all with problem none in bee_problems - problems has one entry, key mirror-images, that names the three images with a title that has no count, and leaves the own image out"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: unchanged
+  runs: []

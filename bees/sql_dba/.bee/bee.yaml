@@ -1,7 +1,7 @@
 schema: bee/v1
 name: sql_dba                            # canonical: snake_case, fixed forever
 display_name: SQL DBA
-version: 0.18.1
+version: 0.19.0
 description: Checks your SQL Server, PostgreSQL and MySQL databases the way a DBA would - daily hygiene with index advice from the workload and how full each connection limit is, every twelve hours the deadlocks and blocking that repeat, and every day the top statements on every engine and, on SQL Server, the waits, critical queries and regressions, with the code behind them, and for a query that got slower, when it got slow and what changed around then. On SQL Server, also the serious errors system_health recorded. For databases on RDS, also the instance's events, replica lag, exported error log, load, Enhanced Monitoring OS numbers and Performance Insights top statements, read through its AWS account; for databases on Cloud SQL, the instance's state, incidents, scheduled maintenance, recovery settings and deadlock logs, read through its GCP account. Findings live on the task agent's page; the team hears about them only when something changed.
 author: { name: Nudgebee }
 
@@ -129,6 +129,25 @@ output:                                  # summary, evidence and runs are built 
         earlier_fixes: { type: string }
         links: { type: array, items: { type: string } }
       required: [target, check, subject, detail]
+  # Which open findings are one problem: the page then shows one card, and makes one ticket, for all of
+  # them. A platform that doesn't read the list ignores it.
+  problems:
+    type: array
+    items:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            properties:
+              target: { type: string }
+              check: { type: string }
+              subject: { type: string }
+            required: [target, check]
+      required: [key, title, findings]
   # The code agent's asks (open_fix_pr) and their answers, kept by the platform between sweeps.
   plan:
     type: object
