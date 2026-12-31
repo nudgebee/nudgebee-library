@@ -9,7 +9,7 @@ summary: Post the verdict on one Dependabot pull request.
 slug: dependency_pr__post_verdict
 name: "Post the verdict on a Dependabot pull request"
 description: "Checks the pull request is Dependabot's and still at the judged commit, then posts one comment: the verdict, each update with its release notes and where the code uses it, each CI job and what failed it, and whether tests were verified."
-version: 1.1.0
+version: 1.1.1
 definition:
   version: "v1"
   inputs:
@@ -78,6 +78,8 @@ definition:
           <!-- nudgebee-dependency-pr v1 head={{ Inputs.head_sha | regex_replace('[^0-9a-f]', '') }} verdict={{ v | regex_replace('[^a-z_]', '') }} updates={% for raw in Inputs.updates %}{% set u = (raw | from_json) if raw is string else raw %}{{ u.name | regex_replace('[^A-Za-z0-9@/._+~-]', '') | regex_replace('-{2,}', '-') }}={{ u.to | regex_replace('[^A-Za-z0-9._+~-]', '') | regex_replace('-{2,}', '-') }}{% if not loop.last %},{% endif %}{% endfor %} -->
   # A step skipped by its "if" has no output, so each value checks that the step ran before reading it.
   output:
+    result: "{% if 'post' in Tasks and Tasks['post'].output %}commented{% else %}skipped{% endif %}"
+    links: '{% if "post" in Tasks and Tasks["post"].output %}[{"label": "Review", "url": "{{ Tasks["post"].output.review_url }}"}]{% else %}[]{% endif %}'
     posted: "{{ 'post' in Tasks and Tasks['post'].output is defined and Tasks['post'].output is not none }}"
     review_id: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.review_id }}{% endif %}"
     review_url: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.review_url }}{% endif %}"

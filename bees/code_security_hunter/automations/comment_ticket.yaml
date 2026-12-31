@@ -3,7 +3,7 @@ summary: Say on a flaw's ticket that it is fixed.
 slug: code_security_hunter__comment_ticket
 name: "Comment on a security flaw's ticket"
 description: "Adds one comment to a ticket this task agent opened, once the fix is in the code."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -22,4 +22,6 @@ definition:
         comment: "{{ Inputs.comment }}"
   output:
     result: commented
+    # A server that gives no link for a comment leaves url empty, and the page then shows none.
+    links: '[{"label": "Comment", "url": "{{ Tasks.comment.output.url | default("") }}"}]'
   timeout: "2m"

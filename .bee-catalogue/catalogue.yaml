@@ -5,8 +5,8 @@ owner: { name: Nudgebee }
 bees:
   - name: k8s_upgrade
     source: ./bees/k8s_upgrade
-    version: 1.1.0
-    checksum: d6ab32359e53a1954030b2bf44976f53e06ee57eabcd296075a37f4632fdb448
+    version: 1.1.1
+    checksum: 8e117b2d7f223ba4e78395cd37388e6b02535bfe59e131d5ac41869ff02db05a
     tags: [kubernetes, upgrade]
   - name: image_cve_fix
     source: ./bees/image_cve_fix
@@ -15,13 +15,13 @@ bees:
     tags: [kubernetes, security, cve]
   - name: code_review
     source: ./bees/code_review
-    version: 0.4.4
-    checksum: d205a5d48ca7ec27249429a0ee2dfac4bd021b1ae3b673653395143a86fea75e
+    version: 0.4.5
+    checksum: 8b9133a95681ff501929f7d825e2024820e492dd174f2c8a17da7ac5603a6511
     tags: [github, code-review]
   - name: recurring_issue_hunter
     source: ./bees/recurring_issue_hunter
-    version: 0.3.1
-    checksum: 62d6eae45f98e7238caffb2d4f817797f5da4ddad47666da4d773202f78dfa86
+    version: 0.3.2
+    checksum: c8c64a1a8fec5ab79c84220339ee24c36e53cb1e502f292bf482ad389e5ef119
     tags: [reliability, incidents, tickets]
   - name: log_error_fixer
     source: ./bees/log_error_fixer
@@ -30,8 +30,8 @@ bees:
     tags: [logs, reliability, tickets]
   - name: dependency_pr
     source: ./bees/dependency_pr
-    version: 0.5.1
-    checksum: 67891e4de45ff848f4afcfc7d6900b120453a85285ee7a5ff0fa16c94ae1d2fd
+    version: 0.5.2
+    checksum: 88eb9462799224becffe3713896e34a555e8cd96437ef360b9a6837900c925da
     tags: [github, dependencies, code-review]
   - name: uptime_monitor
     source: ./bees/uptime_monitor

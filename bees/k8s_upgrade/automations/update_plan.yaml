@@ -3,7 +3,7 @@ summary: Add a run's results to the cluster's tracking issue.
 slug: k8s_upgrade__update_plan
 name: "Comment on the upgrade tracking issue"
 description: "Adds the checks run, blockers, pull requests, asks and numbers to the tracking issue."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -22,4 +22,6 @@ definition:
         comment: "{{ Inputs.comment }}"
   output:
     result: commented
+    # A server that gives no link for a comment leaves url empty, and the page then shows none.
+    links: '[{"label": "Comment", "url": "{{ Tasks.comment.output.url | default("") }}"}]'
   timeout: "2m"
