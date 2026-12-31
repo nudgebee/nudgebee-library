@@ -1,0 +1,4 @@
+name: 'Deadlocks sweep where orders-db was unreachable in the sweep before and now passes preflight and stops at the gate - orders-db is in checked with unreachable, identity, read_only and deadlock_gate, it gets no finding, skipped is [], verdict checked'
+trigger: fixtures/deadlocks-run.json
+expect:
+  verdict: checked

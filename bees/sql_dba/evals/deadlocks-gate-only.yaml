@@ -1,4 +1,4 @@
-name: Deadlocks sweep where every database's deadlock counter equals the value in bee_metrics and nothing is blocked - one gate query per database, the counter (deadlocks_server_total on SQL Server, deadlocks_total elsewhere), blocked_seconds, sessions and a zero deadlock_events reported for each, no logs, traces or code read, no notes
+name: Deadlocks sweep where every database's deadlock counter equals the value in bee_metrics and nothing is blocked - one gate query per database, the counter (deadlocks_server_total on SQL Server, deadlocks_total elsewhere), blocked_seconds, sessions and a zero deadlock_events reported for each, each database in checked with deadlock_gate, unreachable, identity and read_only and never with preflight, skipped is [], no logs, traces or code read, no notes
 trigger: fixtures/deadlocks-run.json
 expect:
   verdict: checked

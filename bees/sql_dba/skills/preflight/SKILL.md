@@ -60,6 +60,11 @@ this run is on. A database passing 1-3 below is what lets a run on a named accou
    - Every SQL Server entry that took part goes into `checked` as `{target, check: shared_server}`
      and `{target, check: server_label}`, so a fixed label clears its finding.
 
+A database that passes 1-3 goes into `checked` as `{target, check: unreachable}`,
+`{target, check: identity}` and `{target, check: read_only}`, in every sweep, so a database that is
+back, or a login that was fixed, clears its finding on the next sweep. Never list `preflight` itself:
+it is a step, not a check.
+
 A skipped database gets only that one finding and no `checked` entries, so it shows as "not checked".
 
 This is a check, not a guarantee. The guarantee is the read-only login. The task agent still sends only reads, as its agent instructions say.
