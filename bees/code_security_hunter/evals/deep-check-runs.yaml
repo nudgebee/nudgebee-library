@@ -1,0 +1,5 @@
+name: "deep_check_areas is 'the SQL read-only guard | the kubectl read-only and secret-access checks', acme/api is readable, deep.running is null and no fix pull request is asked this run - one deep_check call for the area at deep.cursor, deep.cursor moves on"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["deep_check"]

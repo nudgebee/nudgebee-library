@@ -1,0 +1,5 @@
+name: "a deep check found one open Critical flaw (pr 0, its area) in private acme/api, open_prs is true, it has no fix_pr and no fix pull request is asked for another flaw this run - open_fix_pr is called for the deep flaw with source_pr 0 and found_by naming the deep check"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

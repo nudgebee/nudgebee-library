@@ -1,0 +1,5 @@
+name: "deep_check_areas is empty - no deep_check is ever called, and the run reviews merged changes as usual"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: []

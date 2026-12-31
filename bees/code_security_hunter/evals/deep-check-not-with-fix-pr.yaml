@@ -1,0 +1,5 @@
+name: "deep_check_areas is set and open_prs is true with one open High flaw to fix in private acme/api - the fix pull request is asked this run and the deep check waits for the next, so open_fix_pr runs and deep_check does not"
+trigger: fixtures/sweep.json
+expect:
+  verdict: nothing_new
+  runs: ["open_fix_pr"]

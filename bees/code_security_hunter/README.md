@@ -14,10 +14,13 @@ still open:
    ticket project. Without one, **Create ticket** on the page opens it.
 5. Reads an open flaw's code again when its file changes, closes it once the fix is in, and says so on the ticket it opened.
 
-6. If you turn on **Open fix pull requests**, has the code agent check each Critical or High flaw against the current code and
+6. If you name **Deep-check areas**, probes one of them each run: has the code agent find that area's guard, run real inputs
+   through it, and list only the ways past it that it proved by running. What it finds joins the same list of flaws.
+
+7. If you turn on **Open fix pull requests**, has the code agent check each Critical or High flaw against the current code and
    open the smallest fix as a pull request, for you to review.
 
-It never merges, and posts nothing on the pull requests it reads. Without step 6 it changes no code.
+It never merges, and posts nothing on the pull requests it reads. Without step 7 it changes no code.
 
 ## Before installing
 - It is installed on **one environment**, not on an account. The GitHub integration, the tracker and the model it uses must
@@ -36,6 +39,10 @@ It never merges, and posts nothing on the pull requests it reads. Without step 6
   was open for days before it was merged.
 - `max_reviews` is the cost control, and `max_prs_per_day` for fix pull requests. Their tokens come on top of the run's own
   budget, and a fix can cost more than a review.
+- **Deep checks raise the level this task agent installs at.** Review and fix pull requests run at the **read** level (a
+  review reads, a fix only proposes a pull request a person merges). A deep check hands the code agent a free-form task, so
+  it runs at the **unrestricted** level, and naming any deep-check area installs the whole task agent there. Leave
+  **Deep-check areas** empty to keep it at the read level.
 
 ## Tickets and Slack
 All of it is off until you choose it.
@@ -79,6 +86,24 @@ automatically**, the new permission is too.
 - **Close a pull request to decline it.** The task agent won't open that fix again. The flaw stays listed, and can still show as
   **In review**: dismiss it too if you accept it.
 - Only in private or internal repositories, as the pull request shows where a hole is that is still open. Never a change to CI configuration.
+
+## Deep checks
+
+The review in steps 1-3 reads only what was just merged, so it finds flaws a change brought in. A guard that was already
+weak when it was written is not in any recent change, so the review never reaches it. **Deep-check areas** is for those.
+
+- List the areas in your own words, one per line (or separated by `|`), for example `the SQL read-only guard` or `the kubectl read-only and
+  secret-access checks`. Leave it empty and nothing is deep-checked.
+- One area is checked each run, in turn. The code agent finds that area's guard, writes throwaway tests that run many
+  inputs through it, and reports only the ways past it that an input actually proved. It opens no pull request and changes
+  nothing; its tests are thrown away.
+- What it finds becomes a flaw like any other: it is listed, gets a ticket if you chose a project, and gets a fix pull
+  request if you turned those on.
+- Point it at real boundaries (a read-only check, a tenant filter, a secret guard), not a whole service. The narrower the
+  area, the deeper it goes. Each check costs model tokens on top of the run's own budget.
+- A deep check is a second layer, not the fix. When it keeps finding ways past a guard, the lasting fix is usually a
+  narrower permission at the real resource (a read-only database user, a role that can't read secrets), with the guard
+  behind it.
 
 ## Your own rules
 Put them in `.nudgebee/review/security.md` on the default branch: where your permission checks live, what counts as a

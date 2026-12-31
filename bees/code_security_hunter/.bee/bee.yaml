@@ -1,8 +1,8 @@
 schema: bee/v1
 name: code_security_hunter               # canonical: snake_case, fixed forever
 display_name: Code Security Hunter
-version: 0.4.1
-description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. It can also have the code agent open a fix pull request for you to review; that is off until you turn it on. It checks each open flaw again and closes it once the code is fixed. It never merges, and never posts on the pull requests it reads.
+version: 0.5.0
+description: Reads the pull requests merged into your repositories the way a security reviewer would, riskiest first, and lists the flaws that hold up - who could do what, where in the code, and how to fix it - and opens a ticket for each if you give it a tracker. If you name security-critical areas, it also deep-checks one each run, having the code agent prove how far that area can be pushed past its own guard by running real inputs. It can also have the code agent open a fix pull request for you to review; that is off until you turn it on. It checks each open flaw again and closes it once the code is fixed. It never merges, and never posts on the pull requests it reads.
 author: { name: Nudgebee }
 
 install:
@@ -40,6 +40,11 @@ settings:
     type: string
     title: Model that looks for flaws
     description: One of your configured models to look for flaws with, for example a stronger one than the default. Leave empty for the default model.
+    default: ""
+  deep_check_areas:
+    type: string
+    title: Deep-check areas
+    description: "One per line (or separated by |), each a security-critical area in your own words for the code agent to probe past its own guard, for example \"the SQL read-only guard\" or \"the kubectl read-only and secret-access checks\". One area is checked each run, in turn, in the first repository you list. Leave empty to deep-check nothing. Each check costs model tokens on top of the run's own budget."
     default: ""
   tracker_project:
     type: string
@@ -157,7 +162,7 @@ memory:
   plan_from: any
 
 budget:
-  # The task agent's own tokens. A review's and a fix's tokens are not counted here, so max_reviews and max_prs_per_day limit them.
+  # The task agent's own tokens. A review's, a deep check's and a fix's tokens are not counted here, so max_reviews, one deep check a run, and max_prs_per_day limit them.
   max_tokens_per_run: 600000             # a run over it keeps no plan, so the next one starts over
   max_runs_per_day: 12                   # every 3 hours, plus runs by hand
   timeout: 35m                           # no review starts after 15 minutes, or turn 25 when GitHub is limited; one can wait 10 for its result, which leaves 10 to judge and answer
