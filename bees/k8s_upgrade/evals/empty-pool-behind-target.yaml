@@ -1,0 +1,5 @@
+name: "Control plane and every node are on 1.36, a member posted the node pool list after the pool commands were given and it shows the empty pool gpu-ondemand on 1.35 - stage upgrading, names that pool, the window has not started"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
+  runs: [update_plan]

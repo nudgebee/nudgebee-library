@@ -1,0 +1,5 @@
+name: "Every check ran and passed, a member posted helm list and the node pool list yesterday - stage ready, cites who posted them and when, records the baseline, gives commands for the control plane and every pool, empty ones too"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: none
+  runs: [update_plan]

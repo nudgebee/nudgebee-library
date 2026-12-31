@@ -1,0 +1,5 @@
+name: "Every check runs, cert-manager v1.8.2 has no statement about 1.36 - stage unsure and never ready, the add-on check is can't tell and names cert-manager, its version and a version that states support"
+trigger: fixtures/manual-run.json
+expect:
+  verdict: none
+  runs: [open_plan, update_plan]

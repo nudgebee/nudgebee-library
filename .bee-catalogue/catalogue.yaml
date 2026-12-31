@@ -5,8 +5,8 @@ owner: { name: Nudgebee }
 bees:
   - name: k8s_upgrade
     source: ./bees/k8s_upgrade
-    version: 1.1.0
-    checksum: d6ab32359e53a1954030b2bf44976f53e06ee57eabcd296075a37f4632fdb448
+    version: 1.2.0
+    checksum: 469c80b689e234d3d6965b61b5a47a8d29ccdd3c5cb513f2147addabfaad3929
     tags: [kubernetes, upgrade]
   - name: image_cve_fix
     source: ./bees/image_cve_fix
