@@ -66,23 +66,34 @@ Large tables that queries read whole, again and again, and the statements behind
 their statements name the parent table.
 - Count: `SELECT count(*) AS n FROM pg_stat_user_tables t WHERE t.n_live_tup >= 10000 AND t.seq_scan >= 1000 AND t.seq_tup_read / t.seq_scan >= 10000 AND t.schemaname NOT IN ('hdb_catalog', 'pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend dep WHERE dep.classid = 'pg_class'::regclass AND dep.objid = t.relid AND dep.deptype = 'e') AND NOT EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhrelid = t.relid)`
 - Detail (the five tables read most, each with its three statements that took the most time):
-  `WITH t AS (SELECT t.relid, t.schemaname, t.relname, t.n_live_tup, t.seq_scan, t.seq_tup_read, COALESCE(t.idx_scan, 0) AS idx_scan, t.n_tup_ins + t.n_tup_upd + t.n_tup_del AS writes FROM pg_stat_user_tables t WHERE t.n_live_tup >= 10000 AND t.seq_scan >= 1000 AND t.seq_tup_read / t.seq_scan >= 10000 AND t.schemaname NOT IN ('hdb_catalog', 'pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend dep WHERE dep.classid = 'pg_class'::regclass AND dep.objid = t.relid AND dep.deptype = 'e') AND NOT EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhrelid = t.relid) ORDER BY t.seq_tup_read DESC LIMIT 5), q AS (SELECT t.relid, s.queryid, s.calls, s.total_exec_time, s.mean_exec_time, s.query, row_number() OVER (PARTITION BY t.relid ORDER BY s.total_exec_time DESC) AS rn FROM t JOIN pg_stat_statements s ON s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND s.query ~* ('[[:<:]]' || regexp_replace(t.relname, '[^[:alnum:]_]', '.', 'g') || '[[:>:]]') AND s.query ~* '[[:<:]]where[[:>:]]') SELECT t.schemaname || '.' || t.relname AS table_name, t.n_live_tup::float AS live_rows, t.seq_scan::float AS seq_scans, round((t.seq_tup_read / t.seq_scan)::numeric, 0)::float AS rows_per_seq_scan, t.idx_scan::float AS index_scans, t.writes::float AS writes, round(pg_relation_size(t.relid) / 1048576.0, 1)::float AS table_mb, (SELECT string_agg(regexp_replace(i.indexdef, '^.* USING ', ''), '; ' ORDER BY i.indexname) FROM pg_indexes i WHERE i.schemaname = t.schemaname AND i.tablename = t.relname) AS indexes, q.queryid::text AS queryid, q.calls::float AS calls, round(q.mean_exec_time::numeric, 1)::float AS mean_ms, round(q.total_exec_time::numeric, 0)::float AS total_ms, left(regexp_replace(q.query, '[[:space:]]+', ' ', 'g'), 400) AS query, (SELECT stats_reset FROM pg_stat_database WHERE datname = current_database())::text AS stats_since FROM t LEFT JOIN q ON q.relid = t.relid AND q.rn <= 3 ORDER BY t.seq_tup_read DESC, q.rn`
+  `WITH t AS (SELECT t.relid, t.schemaname, t.relname, t.n_live_tup, t.seq_scan, t.seq_tup_read, COALESCE(t.idx_scan, 0) AS idx_scan, t.n_tup_ins + t.n_tup_upd + t.n_tup_del AS writes, '[[:<:]]' || regexp_replace(t.relname, '[^[:alnum:]_]', '.', 'g') || '[[:>:]]' AS rel FROM pg_stat_user_tables t WHERE t.n_live_tup >= 10000 AND t.seq_scan >= 1000 AND t.seq_tup_read / t.seq_scan >= 10000 AND t.schemaname NOT IN ('hdb_catalog', 'pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend dep WHERE dep.classid = 'pg_class'::regclass AND dep.objid = t.relid AND dep.deptype = 'e') AND NOT EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhrelid = t.relid) ORDER BY t.seq_tup_read DESC LIMIT 5), q AS (SELECT t.relid, s.queryid, s.calls, s.total_exec_time, s.mean_exec_time, regexp_replace(s.query, '[[:space:]]+', ' ', 'g') AS flat, row_number() OVER (PARTITION BY t.relid ORDER BY s.total_exec_time DESC) AS rn FROM t JOIN pg_stat_statements s ON s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND s.query ~* t.rel AND s.query ~* '[[:<:]]where[[:>:]]') SELECT t.schemaname || '.' || t.relname AS table_name, to_char(t.n_live_tup, 'FM999,999,999,999,990') AS live_rows, to_char(t.seq_scan, 'FM999,999,999,999,990') AS full_scans, to_char(t.seq_tup_read / t.seq_scan, 'FM999,999,999,999,990') AS rows_per_full_scan, to_char(t.idx_scan, 'FM999,999,999,999,990') AS index_scans, to_char(t.writes, 'FM999,999,999,999,990') AS writes, to_char(pg_relation_size(t.relid) / 1048576.0, 'FM999,999,990.0') AS table_mb, (SELECT string_agg(regexp_replace(i.indexdef, '^.* USING ', ''), '; ' ORDER BY i.indexname) FROM pg_indexes i WHERE i.schemaname = t.schemaname AND i.tablename = t.relname) AS indexes, q.queryid::text AS queryid, to_char(q.calls, 'FM999,999,999,999,990') AS calls, to_char(q.mean_exec_time::numeric, 'FM999,999,999,990.0') AS mean_ms, left(q.flat, 120) AS starts, left(COALESCE(substring(substring(q.flat FROM '(?i)' || t.rel || '.*$') FROM '(?i)[[:<:]]where[[:>:]].*$'), substring(q.flat FROM '(?i)[[:<:]]where[[:>:]].*$')), 400) AS filter, (SELECT to_char(COALESCE(d.stats_reset, pg_postmaster_start_time()), 'FMDD Mon YYYY') FROM pg_stat_database d WHERE d.datname = current_database()) AS stats_since FROM t LEFT JOIN q ON q.relid = t.relid AND q.rn <= 3 ORDER BY t.seq_tup_read DESC, q.rn`
+- The title: "<n> large tables read whole again and again". When `n` is above 5, add "; advice for the
+  five read most", and advise on those five only.
+- Copy every number as the query wrote it, separators included, and never put one right after `=`,
+  `<` or `>` ("36,077,287 writes", not `writes=36077287`): masking replaces a bare number there
+  with `?`.
 - `detail`: one list item per table, one line: the table, its rows, size (`table_mb` MB), full
-  scans, and its advice in a few words (new index, an index that doesn't fit, or an index already
-  fits), marked unverified. For example
-  "- `public.orders`: 2.6M rows, 822 MB, 557k full scans; new index on (customer_id, created_at), unverified".
-- `evidence` on the finding: one claim per statement, "<table>: queryid <queryid>, <calls> calls,
-  <mean ms> ms mean: <the text>", with `source` the detail query; then, per table, its indexes,
-  index scans and writes since `stats_since`. Never in `detail`.
-- The advice per table, from those statements' `WHERE`:
+  scans, and its advice in a few words (new index, an index that doesn't fit, an index already
+  fits, or no advice and why), marked unverified. For example
+  "- `public.orders`: 2,600,000 rows, 822.0 MB, 557,000 full scans; new index on (customer_id, created_at), unverified".
+- `evidence` on the finding, each with `source` the detail query. Never in `detail`:
+  - one claim per table: "<table>: <writes> writes and <index_scans> index scans since
+    <stats_since>; indexes: <indexes>";
+  - one claim per statement: "<table>: queryid <queryid>, <calls> calls, <mean_ms> ms mean: <starts>",
+    then its `filter` when `starts` doesn't reach it.
+- The advice per table, from its statements' `filter` (the `WHERE` after the table's name, up to 400
+  characters; `starts` is the statement's first 120). Name only columns you can read in a `filter` as
+  this table's own:
   - **New:** no index starts with the columns a statement filters on by equality (then by range):
-    `CREATE INDEX CONCURRENTLY ON <table_name> (<equality columns>, <range columns>)`, naming the
-    statements it would help.
+    `CREATE INDEX CONCURRENTLY ON <table_name> (<equality columns>, <range columns>)`. Always with
+    the queryids of the statements it would help: an index with no statement behind it is not advice.
   - **Existing index that doesn't fit:** say which index and why (it starts with a column the
     statement doesn't filter on, or it is partial with a condition the statement doesn't have),
     and suggest the index above.
   - **An index already fits:** say so and that the planner still reads the table whole; the
     statistics or the data's spread are the place to look, not a new index.
+  - **The filter can't be read** (cut before this table's columns, or a function or `OR` over them
+    that a plain index doesn't serve): say so and suggest no index. Never guess the columns.
   - Its cost: roughly the size of the columns it holds (the table is `table_mb` MB), and every
     one of `writes` would also update it.
   - Mark every advice **unverified**: the task agent doesn't read query plans on PostgreSQL yet (EXPLAIN
@@ -98,7 +109,7 @@ their statements name the parent table.
 
 Fix: the advice above, for a person to review and run with `CONCURRENTLY`, after checking
 replicas and the write cost.
-- `fix`: check each new index first: with the `hypopg` extension, create it as a hypothetical
+- `fix`: per new index, the queryids it is for. Then: check each new index first: with the `hypopg` extension, create it as a hypothetical
   index (`hypopg_create_index` on the statement in `fix_code`, without `CONCURRENTLY`), then
   `EXPLAIN` the query; create it only if the plan uses it. Write no quoted text in `fix`: masking
   replaces it. For an index that already fits,

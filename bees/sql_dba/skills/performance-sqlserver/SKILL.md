@@ -85,7 +85,8 @@ Report:
   2016, or with capture off, leave it out and say so in `evidence`.
 - NULL (no query ran in 24 hours): report 0.
 
-The platform keeps them to learn each database's usual load and waits; no rule reads them yet.
+The platform keeps them to learn each database's usual load and waits, and opens "Query CPU above the
+usual range" and "Query waits above the usual range" itself. Never judge these numbers yourself.
 
 ### Lock waits
 Under the same condition as the waits total (major 14 or more, or Azure SQL), in the same turn:
