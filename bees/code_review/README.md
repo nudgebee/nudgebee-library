@@ -87,6 +87,7 @@ reviews come back empty.
   **Review pull requests when they are opened** is `off`, uses one too: leave **Pull requests** out of the webhook
   instead of choosing `off` for long. Reviews run one at a time; one that waits more than 10 minutes for its turn fails, and can be
   asked for again.
-- A review asked for again doesn't know what the last one said, so it can repeat a comment.
+- A review asked for again reads its own earlier comments and the replies to them, so it rarely repeats one, and it says
+  when some are still open. Older servers don't, and can repeat a comment.
 - GitHub only.
 - Installed on an environment, it goes on one environment only.
