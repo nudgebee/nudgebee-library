@@ -6,7 +6,7 @@ bees:
   - name: k8s_upgrade
     source: ./bees/k8s_upgrade
     version: 1.1.1
-    checksum: 8e117b2d7f223ba4e78395cd37388e6b02535bfe59e131d5ac41869ff02db05a
+    checksum: 295a2cd8a9ead1f2ab1ec8f8bf88d76a41686a80c2f2634dd52e1a7eec93a299
     tags: [kubernetes, upgrade]
   - name: image_cve_fix
     source: ./bees/image_cve_fix

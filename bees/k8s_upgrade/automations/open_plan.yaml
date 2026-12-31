@@ -5,7 +5,7 @@ summary: Open the tracking issue for one cluster's upgrade.
 slug: k8s_upgrade__open_plan
 name: "Open the upgrade tracking issue"
 description: "Creates the tracking issue that holds one cluster's upgrade plan."
-version: 1.0.0
+version: 1.0.1
 definition:
   version: "v1"
   inputs:
@@ -24,5 +24,7 @@ definition:
         description: "{{ Inputs.description }}"
   output:
     result: created
+    # The task agent comments on this issue in the same run.
+    ticket_id: "{{ Tasks.create.output.ticket_id }}"
     links: '[{"label": "Tracking issue", "url": "{{ Tasks.create.output.url }}"}]'
   timeout: "2m"
