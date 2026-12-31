@@ -50,7 +50,7 @@ definition:
             limit: 500
     - id: 4
       title: Checks not run
-      description: Checks the task agent could not run on the latest day (database unreachable, a query failed, or the run stopped early).
+      description: Checks the task agent could not run on the latest day (database unreachable, a query failed, or the run stopped early). The table Checks not run, by day lists them with the reason.
       type: stat
       datasource: nudgebee
       grid_pos: { x: 6, y: 4, w: 6, h: 4 }
@@ -109,19 +109,21 @@ definition:
             order_by: [{ column: max_last_checked_at, order: desc }]
             limit: 200
     - id: 8
-      title: Checks not run
-      description: Which database and check, and the last day it was not run. The run's detail says why.
+      title: Checks not run, by day
+      description: One row per day, database and check, newest day first; the newest day's rows are the ones the Checks not run number counts. On the first day a check with an open finding is not run, the reason column still shows that finding.
       type: table
       datasource: nudgebee
       grid_pos: { x: 0, y: 24, w: 12, h: 6 }
+      options:
+        columns: [{ name: day, title: Day not run, format: date }, { name: target, title: Database or server }, { name: check, title: Check }, { name: detail, title: Reason, format: markdown }]
       targets:
         - ref_id: A
           time_column: day
           query:
-            table: bee_findings_groupings_v2
-            columns: [{ name: target }, { name: check }, { name: max_last_checked_at }]
+            table: bee_findings_v2
+            columns: [{ name: day }, { name: target }, { name: check }, { name: detail }]
             where: { _and: [ { _binary: { result: { _eq: gap } } } ] }
-            order_by: [{ column: max_last_checked_at, order: desc }]
+            order_by: [{ column: day, order: desc }, { column: target, order: asc }, { column: check, order: asc }]
             limit: 200
     - id: 9
       title: Deadlocks this week

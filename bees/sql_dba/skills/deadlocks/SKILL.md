@@ -28,6 +28,11 @@ One query (below, per engine). Report these metrics as read, whatever happens ne
   (MySQL: to this schema), the task agent's own session included. The platform keeps them to learn each
   database's usual number of connections; no rule reads them yet.
 
+The gate is this sweep's one check, `deadlock_gate`. Every database whose gate query answered goes
+into `checked` as `{target, check: deadlock_gate}`, whether the counter moved or not. Its query
+failed: `skipped` instead, with the reason. The one other case for `skipped` is SQL Server's
+unreadable `system_health` (step 4).
+
 Then compare the counter with the value `<bee_metrics>` gives, by equality only:
 - **Equal:** report `{target, metric: deadlock_events, subject: "", value: 0}` and stop deadlocks
   for this database. No logs, no code. Open findings stay open: the platform keeps them.
@@ -215,9 +220,12 @@ are no statements.
 **SQL Server** has no catch-all: its counter is the server's, not this database's. Azure SQL
 Database (`SERVERPROPERTY('EngineEdition')` = 5) has no `system_health` to read: its deadlocks are
 in `master`'s `dl` session, which this skill doesn't read yet; say that in `evidence`, and treat it
-like the case below. When neither the event file nor the ring buffer can be read:
+like the case below, except that `deadlock_gate` stays in `checked` (no one can turn that read on).
+When neither the event file nor the ring buffer can be read:
 - report no `deadlock_events` and no `deadlocks_server_total`, and write no note. The next sweep
   then reads from the last window that was read, not from now;
+- list `deadlock_gate` in `skipped`, not in `checked`, with the reason ("permission denied on
+  system_health", "system_health is not running");
 - say why in `evidence`, from the error: the login (SQL Server 2019 and older need
   `VIEW SERVER STATE`; 2022 also accepts `VIEW SERVER PERFORMANCE STATE`), or `system_health` not
   running (`SELECT name FROM sys.dm_xe_sessions WHERE name = 'system_health'` returns no row: an

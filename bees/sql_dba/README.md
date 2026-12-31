@@ -66,6 +66,19 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **"Checks not run" says why, and is right on a deadlocks sweep** (0.18.1, #48069).
+  - A deadlocks sweep now lists a database it could not reach as `deadlock_gate` not run, with the
+    reason. It named the database in its summary but reported nothing as skipped. A SQL Server whose
+    `system_health` can't be read is listed the same way.
+  - Every sweep reports `unreachable`, `identity` and `read_only` as checked for a database that
+    passes them, so a database that is back clears on the next sweep, not after three more.
+  - The deadlocks sweep always reports `deadlock_gate`, and no sweep reports `preflight`. Neither
+    name was defined, so some runs listed them and others didn't, and they showed as not run on a
+    healthy day. A `preflight` row an earlier version left goes after three more sweeps.
+  - The dashboard's table shows the day, the database, the check and the reason. Its newest day is
+    what the "Checks not run" number counts; before, it listed the whole date range under a "Last
+    checked" date.
+
 - **One fix pull request per query** (0.18.0). Since 0.16.0 a database had one pull request per
   kind of fix, so one waiting for review held back every other regression, lock wait or slow
   statement there: a new regression was answered with the open pull request of another query. "Open
@@ -127,8 +140,8 @@ What changed since v0.5:
   - In a hygiene sweep a database that failed preflight is skipped as a whole, so every check the
     page knows for it shows as not run, its open findings too: it really wasn't checked. A
     performance sweep names only its own checks, so a connection that fails only then doesn't
-    mark the day's hygiene checks not run. A deadlocks sweep reports none: preflight's finding
-    already shows the database. A run by hand names only the checks it was asked for.
+    mark the day's hygiene checks not run. A deadlocks sweep reported none until
+    0.18.1 (above). A run by hand names only the checks it was asked for.
   - SQL Server server checks whose label had no database pass preflight are listed under the
     label, one per check.
   - Not listed: a database a run stopped before reaching (the platform keeps the last sweep's

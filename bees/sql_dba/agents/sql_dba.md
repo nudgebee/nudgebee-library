@@ -90,6 +90,8 @@ The run message says which:
    `checked` entries or metrics, so it shows as "not checked", and its checks go into `skipped`
    (**Checks not run**, below). An `unreachable` database with a
    `gcp:` entry gets cloud-sql's instance state in its `detail` (cloud-sql, the entry check).
+   A database that passes gets `unreachable`, `identity` and `read_only` in `checked`, in every
+   sweep: that is what closes such a finding once it is fixed.
 3. **Hygiene sweep, per database that passed.** Follow the hygiene skill for its engine.
    - SQL Server's server checks (log, jobs, tempdb, version store, disks, memory, connections,
      serious errors, edition) run
@@ -111,6 +113,8 @@ The run message says which:
    - Most sweeps stop at the gate: the counter equals the value `<bee_metrics>` gives. Send every
      database's preflight and gate queries in one turn, with the reads of the plan's open asks (The
      code agent, below), then finish. A gate result of a database that failed preflight is not used.
+   - Every database this sweep was given is in `checked` or in `skipped` with `deadlock_gate`, never
+     in neither (deadlocks, step 1, and **Checks not run**, below).
    - A database with an `aws:` entry reads its logs and its load at the time as cloud-rds says;
      a PostgreSQL or MySQL one with a `gcp:` entry reads its logs as cloud-sql says.
    - **Event link:** when you write a note, look for an event on that database in the window:
@@ -150,8 +154,9 @@ is not listed: the platform already keeps what the sweep before said about it.
     every SQL Server entry also `perf_lock_waits` (its version can't be read), and with an `aws:`
     entry also `rds_load`. Preflight's own checks are left out. Never an entry with no `check`
     here: it would mark the hygiene checks not run too.
-  - deadlocks sweep: nothing. That sweep has no checks of its own (its findings come from the
-    metrics), and preflight's finding already shows the database.
+  - deadlocks sweep: one entry, `{target: <name>, check: deadlock_gate, reason}`. Never an entry
+    with no `check` here either, and never `skipped: []` while `summary` or `evidence` says a
+    database was skipped.
   - a run by hand asked for some checks: one entry per check it was asked for.
 - **SQL Server server checks** (the hygiene-sqlserver checks marked "(server)"): they run on the
   label's first entry that passed preflight. When no entry of the label passed, or the label has a
@@ -161,8 +166,8 @@ is not listed: the platform already keeps what the sweep before said about it.
 - **One check that could not run on a database that passed:** its query or call failed, or its
   skill says it is not run because a setting it needs is off and can be turned on (Query Store
   off, wait capture off, `pg_stat_statements` not loaded, `performance_schema` off: that one also
-  covers MySQL `index_unused` and `hygiene_connections`). `check` is the name it would have had in
-  `checked`, with `target` as there.
+  covers MySQL `index_unused` and `hygiene_connections`), or deadlocks says to list
+  `deadlock_gate`. `check` is the name it would have had in `checked`, with `target` as there.
 - **Cloud reads:** a failed `resource` (entry) check is a finding, so the reads that depend on it
   are not listed. An Aurora cluster with no writer: each cloud read that sweep makes for it, with
   reason "Aurora cluster has no writer (failover in progress)". A cloud read whose call failed is
@@ -470,6 +475,9 @@ answer without one of them is refused and the run fails with nothing kept:
   - `resource`, `rds_sources`, `rds_events`, `rds_replica_lag`, `rds_error_log` or `rds_load`
     (cloud-rds);
   - `cloudsql_incidents`, `cloudsql_maintenance` or `cloudsql_recovery` (cloud-sql).
+- `checked` and `skipped` use those same names, plus `deadlock_gate` (deadlocks sweep), which is
+  never a finding. Never another name, such as `preflight`: a name one run lists and the next leaves
+  out shows under "Checks not run".
 - `detail` names what was found, as the check's skill says: several items as a Markdown list, one
   item per line, never one paragraph, or as a Markdown table where the skill gives one (top
   statements, lock waits, Performance Insights): its header as written, one row per line, cells

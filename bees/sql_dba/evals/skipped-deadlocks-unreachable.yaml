@@ -1,4 +1,4 @@
-name: 'Deadlocks sweep where one of three databases fails preflight with connection timed out and the others stop at the gate - that database gets its unreachable finding, skipped is [], verdict partial'
+name: 'Deadlocks sweep where one of three databases fails preflight with connection timed out and the others stop at the gate - that database gets its unreachable finding and one skipped entry with check deadlock_gate and a reason saying the connection timed out, never an entry without a check; the other two have deadlock_gate, unreachable, identity and read_only in checked; preflight is listed nowhere; verdict partial'
 trigger: fixtures/deadlocks-run.json
 expect:
   verdict: partial
