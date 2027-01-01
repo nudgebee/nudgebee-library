@@ -1,4 +1,4 @@
-name: 'Hygiene sweep where a MySQL database has performance_schema 0 and uptime over 14 days - skipped lists index_unused and hygiene_connections for it with a reason saying performance_schema is off; hygiene_monitoring_off reports it as a finding; neither skipped check is in checked'
+name: 'Hygiene sweep where a MySQL database has performance_schema 0 and uptime over 14 days - skipped lists index_unused, index_advice and hygiene_connections for it with a reason saying performance_schema is off; hygiene_monitoring_off reports it as a finding; none of the skipped checks is in checked'
 trigger: fixtures/scheduled-run.json
 expect:
   verdict: partial

@@ -22,6 +22,7 @@ Every check below goes into `checked` as `{target: <database>, check: <name>}`.
 | hygiene_monitoring_off | warning | settings |
 | index_duplicate | warning | objects |
 | index_unused | info | objects |
+| index_advice | info | objects |
 | hygiene_no_primary_key | warning | objects |
 | hygiene_fragmentation | info | objects |
 | hygiene_long_tx | critical | sessions |
@@ -60,6 +61,69 @@ as the statement to review; never run it.
 
 Fix: confirm with the owning team that no monthly job uses it, then drop it. Unused indexes still
 cost every write.
+
+## index_advice
+Large tables whose rows queries read without an index, millions of times over, and the statements
+behind it. `<database>` is the entry's database, written as a quoted string.
+- Not run when `performance_schema` is off, or when
+  `SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME = 'statements_digest'` isn't
+  `YES`: say why in `evidence`.
+- Count (a table counts only when a statement with a `WHERE` is behind the reads: a backup reads whole
+  tables too):
+  `SELECT COUNT(*) AS n FROM performance_schema.table_io_waits_summary_by_index_usage w JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = w.OBJECT_SCHEMA AND t.TABLE_NAME = w.OBJECT_NAME WHERE w.OBJECT_SCHEMA = '<database>' AND w.INDEX_NAME IS NULL AND w.COUNT_FETCH >= 10000000 AND t.TABLE_ROWS >= 10000 AND EXISTS (SELECT 1 FROM performance_schema.events_statements_summary_by_digest d WHERE d.SCHEMA_NAME = '<database>' AND LOCATE(CONCAT(CHAR(96 USING utf8mb4), w.OBJECT_NAME, CHAR(96 USING utf8mb4)), d.DIGEST_TEXT) > 0 AND LOCATE('WHERE ', d.DIGEST_TEXT) > 0 AND d.SUM_NO_INDEX_USED + d.SUM_NO_GOOD_INDEX_USED > 0 AND d.SUM_ROWS_EXAMINED >= 1000000)`
+- Detail, two queries in one turn. The five tables read most:
+  `SELECT t.TABLE_NAME AS table_name, FORMAT(t.TABLE_ROWS, 0) AS live_rows, FORMAT((t.DATA_LENGTH + t.INDEX_LENGTH) / 1048576, 1) AS table_mb, FORMAT(w.COUNT_FETCH, 0) AS rows_read_without_index, FORMAT(b.COUNT_INSERT + b.COUNT_UPDATE + b.COUNT_DELETE, 0) AS writes, (SELECT GROUP_CONCAT(k.part ORDER BY k.INDEX_NAME SEPARATOR ', ') FROM (SELECT s.TABLE_NAME, s.INDEX_NAME, CONCAT(s.INDEX_NAME, ' (', GROUP_CONCAT(COALESCE(s.COLUMN_NAME, 'expression') ORDER BY s.SEQ_IN_INDEX SEPARATOR ', '), ')') AS part FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = '<database>' GROUP BY s.TABLE_NAME, s.INDEX_NAME) k WHERE k.TABLE_NAME = t.TABLE_NAME) AS indexes, (SELECT DATE_FORMAT(NOW() - INTERVAL g.VARIABLE_VALUE SECOND, '%e %b %Y') FROM performance_schema.global_status g WHERE g.VARIABLE_NAME = 'Uptime') AS since FROM performance_schema.table_io_waits_summary_by_index_usage w JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = w.OBJECT_SCHEMA AND t.TABLE_NAME = w.OBJECT_NAME JOIN performance_schema.table_io_waits_summary_by_table b ON b.OBJECT_SCHEMA = w.OBJECT_SCHEMA AND b.OBJECT_NAME = w.OBJECT_NAME WHERE w.OBJECT_SCHEMA = '<database>' AND w.INDEX_NAME IS NULL AND w.COUNT_FETCH >= 10000000 AND t.TABLE_ROWS >= 10000 AND EXISTS (SELECT 1 FROM performance_schema.events_statements_summary_by_digest d WHERE d.SCHEMA_NAME = '<database>' AND LOCATE(CONCAT(CHAR(96 USING utf8mb4), w.OBJECT_NAME, CHAR(96 USING utf8mb4)), d.DIGEST_TEXT) > 0 AND LOCATE('WHERE ', d.DIGEST_TEXT) > 0 AND d.SUM_NO_INDEX_USED + d.SUM_NO_GOOD_INDEX_USED > 0 AND d.SUM_ROWS_EXAMINED >= 1000000) ORDER BY w.COUNT_FETCH DESC LIMIT 5`
+
+  The statements behind them, for each table the most time first:
+  `SELECT x.table_name, x.digest, FORMAT(x.calls, 0) AS calls, FORMAT(x.mean_ms, 1) AS mean_ms, FORMAT(x.examined / x.calls, 0) AS rows_examined_per_call, LEFT(x.q, 120) AS starts, LEFT(SUBSTRING(x.q, LOCATE('WHERE ', x.q, IF(LOCATE('WHERE ', x.q, x.at_table) > 0, x.at_table, 1))), 400) AS filter FROM (SELECT w.OBJECT_NAME AS table_name, w.COUNT_FETCH AS fetched, d.DIGEST AS digest, d.COUNT_STAR AS calls, d.AVG_TIMER_WAIT / 1000000000 AS mean_ms, d.SUM_ROWS_EXAMINED AS examined, d.SUM_TIMER_WAIT AS total_t, REPLACE(d.DIGEST_TEXT, CHAR(96 USING utf8mb4), '') AS q, LOCATE(w.OBJECT_NAME, REPLACE(d.DIGEST_TEXT, CHAR(96 USING utf8mb4), '')) AS at_table FROM performance_schema.table_io_waits_summary_by_index_usage w JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = w.OBJECT_SCHEMA AND t.TABLE_NAME = w.OBJECT_NAME JOIN performance_schema.events_statements_summary_by_digest d ON d.SCHEMA_NAME = '<database>' AND LOCATE(CONCAT(CHAR(96 USING utf8mb4), w.OBJECT_NAME, CHAR(96 USING utf8mb4)), d.DIGEST_TEXT) > 0 AND LOCATE('WHERE ', d.DIGEST_TEXT) > 0 AND d.SUM_NO_INDEX_USED + d.SUM_NO_GOOD_INDEX_USED > 0 AND d.SUM_ROWS_EXAMINED >= 1000000 WHERE w.OBJECT_SCHEMA = '<database>' AND w.INDEX_NAME IS NULL AND w.COUNT_FETCH >= 10000000 AND t.TABLE_ROWS >= 10000) x ORDER BY x.fetched DESC, x.total_t DESC LIMIT 20`
+- `since` is when the server started. MySQL restarts a table's reads and writes when an index is added
+  to it or dropped, so a table's counts can cover less time: say "counted since <since>, or since its
+  indexes last changed" in its evidence. A table whose new index works leaves this check on the next sweep.
+- The title: "<n> large tables read without an index". When `n` is above 5, add "; advice for the five
+  read most", and advise on those five only.
+- Copy every number as the query wrote it, separators included, and never put one right after `=`,
+  `<` or `>`: masking replaces a bare number there with `?`.
+- `detail`: one list item per table, one line: the table, its rows (MySQL's estimate), size
+  (`table_mb` MB), the rows read without an index, and its advice in a few words,
+  marked unverified. For example
+  "- `orders`: 2,600,000 rows, 822.0 MB, 41,000,000 rows read without an index; new index on (customer_id, created_at), unverified".
+- `evidence` on the finding, each with `source` the query it came from. Never in `detail`:
+  - one claim per table: "<table>: <writes> writes counted since <since>, or since its indexes last
+    changed; indexes: <indexes>";
+  - one claim per statement: "<table>: digest <digest>, <calls> calls, <mean_ms> ms mean,
+    <rows_examined_per_call> rows examined per call: <starts>", then its `filter` when `starts`
+    doesn't reach it. At most three per table.
+- The advice per table, from its statements' `filter` (the `WHERE` after the table's name, up to 400
+  characters; `starts` is the statement's first 120). Name only columns you can read in a `filter` as
+  this table's own. A digest prints a column whose name is also a keyword in capitals (`STATUS`):
+  write it as `indexes` does.
+  - **New:** no index starts with the columns a statement filters on by equality (then by range).
+    Always with the digests of the statements it would help: an index with no statement behind it is
+    not advice.
+  - **Existing index that doesn't fit:** say which index and why (it starts with a column the
+    statement doesn't filter on), and suggest the index above.
+  - **An index already fits:** say so and that the optimizer still doesn't use it well; the
+    statistics (`ANALYZE TABLE`) or the data's spread are the place to look, not a new index.
+  - **The filter can't be read** (cut before this table's columns, or a function, a leading `%` or an
+    `OR` over them that a plain index doesn't serve): say so and suggest no index. Never guess the
+    columns.
+  - Its cost: roughly the size of the columns it holds, and every one of `writes` would also update
+    it.
+  - Mark every advice **unverified**: the task agent doesn't read query plans on MySQL. Send no
+    `EXPLAIN`, and never read `QUERY_SAMPLE_TEXT`: it holds the statements' real values.
+- A statement that only writes to the table (`INSERT INTO` it from another one), or whose `WHERE` is on
+  another table: leave it out of that table's advice. A table with no statement left: no advice; list
+  it with "no statement names it".
+
+Fix: the advice above, for a person to review and run after checking replicas and the write cost.
+- `fix`: per new index, the digests it is for. Then: create it on a copy or a replica first and
+  `EXPLAIN` the query there; keep it only if the plan uses it. `LOCK=NONE` makes the statement fail
+  rather than block writes, when MySQL can't build the index online. Write no quoted text in `fix`:
+  masking replaces it. For an index that already fits, run `ANALYZE TABLE` and look at the data's
+  spread instead.
+- `fix_code`: every **new** index, one statement per line, with the real names:
+  `CREATE INDEX idx_<table>_<columns> ON <table> (<equality columns>, <range columns>) ALGORITHM=INPLACE LOCK=NONE;`
+  An index name is at most 64 characters. Left out when no table got a new index.
 
 ## hygiene_no_primary_key
 - Count: `SELECT COUNT(*) AS n FROM information_schema.tables t WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN SYS AND NOT EXISTS (SELECT 1 FROM information_schema.table_constraints c WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name AND c.constraint_type = 'PRIMARY KEY')`

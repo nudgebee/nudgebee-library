@@ -232,7 +232,7 @@ definition:
             limit: 500
     - id: 16
       title: Connections, by database
-      description: Clients connected to each database when the task agent looked, every twelve hours; the day's average of those readings. The task agent is learning each database's usual range from these; no finding opens on them yet.
+      description: Clients connected to each database when the task agent looked, every twelve hours; the day's average of those readings. After 14 days of readings, one far above the database's usual range opens a finding.
       type: timeseries
       datasource: nudgebee
       grid_pos: { x: 0, y: 78, w: 6, h: 8 }
@@ -247,7 +247,7 @@ definition:
             limit: 500
     - id: 17
       title: Query CPU per day, by database (SQL Server)
-      description: CPU milliseconds of the queries Query Store kept in the 24 hours before each daily sweep. The task agent is learning each database's usual range from these; no finding opens on them yet.
+      description: CPU milliseconds of the queries Query Store kept in the 24 hours before each daily sweep. After 14 days of readings, a day far above the database's usual range opens a finding.
       type: timeseries
       datasource: nudgebee
       grid_pos: { x: 6, y: 78, w: 6, h: 8 }

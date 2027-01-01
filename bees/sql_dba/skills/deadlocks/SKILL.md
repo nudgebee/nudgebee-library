@@ -26,7 +26,7 @@ One query (below, per engine). Report these metrics as read, whatever happens ne
 - `{target, metric: long_blocks, value: <long_blocks>}` (1 when a session has waited 30s or more, else 0).
 - `{target, metric: sessions, value: <sessions>}`: the clients connected to this database now
   (MySQL: to this schema), the task agent's own session included. The platform keeps them to learn each
-  database's usual number of connections; no rule reads them yet.
+  database's usual number of connections, and opens "Connections above the usual range" itself.
 
 The gate is this sweep's one check, `deadlock_gate`. Every database whose gate query answered goes
 into `checked` as `{target, check: deadlock_gate}`, whether the counter moved or not. Its query
