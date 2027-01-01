@@ -186,7 +186,7 @@ definition:
                 : "no Deployment, StatefulSet or DaemonSet runs in " + ns + " now, and Nudgebee has no application metrics of it";
               return { status: "no_history", namespace: ns, history_days: 0, running_workloads: running, no_app_metrics: none, gaps: [], minor: 0, cut: [], names_not_read: [],
                 reason: why, checked: ARRIVES, skipped: skip(why),
-                results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running workload" + (running > 1 ? "s" : "") + ", the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, no alert here can fire on an application's failures." }] : [] };
+                results: none ? [{ key: "no_app_metrics", sentence: "Nudgebee receives no application metrics from " + ns + ": for its " + running + " running workload" + (running > 1 ? "s" : "") + ", the metrics store Nudgebee reads holds only the cluster's own metrics (kube, container, node). They may report none, or send them to another store. Until they arrive, this task agent cannot check its applications' failures. Alerts that read another store may still cover them." }] : [] };
             }
             if (H < 3) {
               var early = "Nudgebee has application metrics of " + ns + " for " + H + " day" + (H > 1 ? "s" : "") + " only; gaps are judged from 3 days on";

@@ -11,7 +11,8 @@ Finds failures your applications already report but no alert watches, in the nam
    - a namespace whose application metrics do not reach Nudgebee.
 3. For the clearest gaps, writes an alert rule and measures it on the same days. It offers a rule
    only when it would have fired on that workload on the day the failure rose most, at most 5 times
-   in 14 days, and stopped when the failure did.
+   in 14 days, and stopped when the failure did. An offered rule is measured again every few days, and
+   taken back when it no longer holds.
 4. In chat, `create <finding>` asks a person to approve, measures the rule again, and creates it in
    the cluster's Prometheus rules; `remove <alert>` turns it off again.
 
@@ -29,5 +30,6 @@ Alertmanager routes (it carries only a severity label, so it takes the default r
 changes: no routing, receivers or paging configuration.
 
 Limits in this version: Kubernetes only. It finds failures by the metric's name, not ones kept only
-in a label such as `status="error"`. It reads Prometheus rules only, not alerts kept in other tools.
+in a label such as `status="error"`. It reads Prometheus rules only, not alerts kept in other tools, and metrics only from
+the store Nudgebee reads for the account: a namespace that reports to another store may have alerts there.
 It never edits a rule it did not create.

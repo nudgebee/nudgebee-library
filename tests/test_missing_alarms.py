@@ -94,6 +94,12 @@ class FindGapsDecideTest(unittest.TestCase):
             self.assertEqual(got["checked"], [], kind)
             self.assertEqual([(r["target"], r["check"]) for r in got["skipped"]], [(self.NS, "find_gaps")], kind)
 
+    def test_no_metrics_here_does_not_say_no_alert_covers_it(self):
+        # The namespace may report to a store Nudgebee does not read, with alerts of its own there.
+        sentence = self.decide({"statefulsets": 1})["results"][0]["sentence"]
+        self.assertNotIn("no alert", sentence.lower())
+        self.assertIn("Alerts that read another store may still cover them.", sentence)
+
     def test_window_asks_for_every_workload_kind(self):
         window = [t for t in load("find_gaps")["definition"]["tasks"] if t["id"] == "window"][0]["params"]["expression"]
         for metric in ("kube_deployment_status_replicas_available", "kube_statefulset_status_replicas_ready", "kube_daemonset_status_number_ready"):
@@ -203,6 +209,15 @@ class RuleVerdictTest(unittest.TestCase):
         got = self.measure([[self.API, self.at(9, 5), 20], [self.API, self.at(12, 5), 10]])
         self.assertEqual((got["verdict"], got["firings"]), ("usable", 2))
         self.assertIn("(the counter rose by 140 there that day)", got["results"][0]["sentence"])
+
+    def test_the_measurement_says_which_days_it_read(self):
+        # The plan keeps the rule and its sentence for days: "the last 14 days" would soon be wrong.
+        for firings, verdict in (([[self.API, self.at(9, 5), 20]], "usable"), ([], "never_fired")):
+            got = self.measure(firings)
+            self.assertEqual(got["verdict"], verdict)
+            self.assertRegex(got["on"], r"^\d{4}-\d\d-\d\d$")
+            self.assertIn("in the 14 days to " + got["on"][5:], got["results"][0]["sentence"])
+            self.assertNotIn("in the last", got["results"][0]["sentence"])
 
     def test_a_rule_that_never_clears_is_not_usable(self):
         # One firing however long it lasts, so the number of firings alone lets it through.

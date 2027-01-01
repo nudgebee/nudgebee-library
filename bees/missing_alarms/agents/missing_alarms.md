@@ -80,8 +80,9 @@ The last daily check's plan is in the run message; the write-up skill gives its 
 daily check returns the whole plan, changed or not. A missing or malformed plan starts empty; say so.
 
 ## Caps
-Per run: `find_gaps` once per namespace, rules matched for all namespaces in one go, at most 2 new
-gaps measured with at most 3 rule bodies each, at most 10 open findings. Aim for 20 tool calls.
+Per run: `find_gaps` once per namespace, rules matched for all namespaces in one go, at most 3
+rules of the plan measured again, at most 2 new gaps measured with at most 3 rule bodies each, at most
+10 open findings. Aim for 20 tool calls.
 
 ## How to answer
 End with a ```json block. All fields are required, and `evidence` is never omitted:

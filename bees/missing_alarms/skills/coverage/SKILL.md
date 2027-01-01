@@ -51,9 +51,18 @@ A gap in the plan's `closed`:
 - `gone` or `watched`: it holds nothing back. When it is a gap today, whatever its size, take it out of
   `closed` and open it.
 
-## 4. Measure a rule
-For at most 2 `unwatched` gaps a run that have no measured rule yet, `new` first, then the highest
-`total`:
+## 4. Measure rules
+**First, the rules the plan keeps.** A `rule` was measured on the days before its `on`, and the failure may have
+changed since. Take the `open` entries that stay open and have a `rule` whose `on` is missing or 3 or more days
+ago: at most 3 a run, those without `on` first, then the oldest `on`; between equals, the oldest `at`. Run
+`measure_rule` once for each, with the rule exactly as the plan has it:
+- `usable`: it stays, with this run's ids and `on`;
+- `never_fired`, `missed_worst_day`, `too_noisy`, `no_failure`: it no longer holds. Take `rule` out of the entry and say
+  so in evidence, with the verdict. The gap stays open and is now one without a measured rule;
+- any other verdict, or a run that failed: nothing was learnt. Keep the rule as it is, with its old `on`.
+
+**Then new rules.** For at most 2 `unwatched` gaps a run that have no measured rule yet, `new` first, then the
+highest `total`:
 - `expr`: `sum by (namespace, <workload label>) (increase(<metric>{namespace="<ns>"}[<window>])) > <n>`,
   with the label `find_gaps` named in `label`, and a window of 15m to 1h.
 - `n`: look at the counter once with `prometheus_execute` (the same `increase` over the day it rose

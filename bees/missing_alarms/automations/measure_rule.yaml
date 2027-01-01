@@ -259,7 +259,7 @@ definition:
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
-              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", metric: p.metric, workload: p.workload };
+              var r = { verdict: verdict, reason: why, on: new Date(p.end_unix * 1000).toISOString().slice(0, 10), body: b, fire: p.fire || "", metric: p.metric, workload: p.workload };
               for (var k in (extra || {})) r[k] = extra[k];
               var text = "Rule " + rule + ". " + why;
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
@@ -293,7 +293,8 @@ definition:
               (q.payload || []).forEach(function (r) { var v = r.values || []; if (Number(v[v.length - 1]) > 0) H = Math.max(H, Number(String(q.query_key).slice(1)) + 1); });
             });
             var most = Math.max(2, Math.ceil(5 * H / 14));
-            var period = "in the last " + H + " days";
+            // Dated: the sentence is shown for as long as the plan keeps the rule.
+            var period = "in the " + H + " days to " + hm(p.end_unix).slice(0, 5);
             if (H < 3) return answer("too_early", "Not measured: the metrics store holds " + H + " day(s) of application metrics of " + p.ns + "; a rule is measured from 3 days on.");
             var top = Math.max.apply(null, rose), topDay = rose.indexOf(top);
             if (!(top > 0)) return answer("no_failure", "Not measured: " + p.metric + " did not rise on " + p.ns + "/" + p.workload + " " + period + ", so there is nothing to test the rule against.");
