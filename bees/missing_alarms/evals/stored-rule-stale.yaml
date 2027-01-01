@@ -1,0 +1,7 @@
+name: "A stored rule is measured again, and no longer offered when it would not have fired"
+trigger: fixtures/stored-rule-stale.json
+expect:
+  verdict: gaps
+  runs: [find_gaps, measure_rule]
+  inputs:
+    measure_rule: { alert: PaymentsRequestsExpiring, namespace: payments, metric: payments_queue_expired_total, workload: payments-api }
