@@ -9,7 +9,7 @@ description: The plan's shape, how each gap becomes a finding, which findings st
 {"v": 2,
  "open": [{"t": "<namespace>/<workload>", "c": "unwatched:<metric>", "ti": "<title>", "at": "YYYY-MM-DD",
            "k": "<gap key>", "wf": "<workflow id>", "ex": "<execution id>",
-           "rule": {"alert": "...", "expr": "...", "for": "5m", "sev": "warning", "step": 60,
+           "rule": {"alert": "...", "expr": "...", "for": "5m", "sev": "warning",
                     "ns": "<namespace>", "m": "<metric>", "w": "<workload>", "on": "<its `on`>",
                     "wf": "<measure_rule workflow id>", "ex": "<its execution id>"}}],
  "closed": [{"t": "...", "c": "...", "o": "not_needed|watched|gone", "hi": 0, "at": "YYYY-MM-DD"}],
@@ -66,8 +66,8 @@ For each `open` entry, from this run's `find_gaps`, the first line that fits:
 1. Find the entry in `open` with its `rule` (the plan in the run message). A finding made by a run by
    hand is not in the plan: take the rule from its `fix_code` and evidence, and say you did. No measured
    rule: say a rule is created only after `measure_rule` found it usable, and stop.
-2. Run `create_rule` with that rule (`alert`, `expr`, `for`, `severity`, `step`, `namespace`, `metric`,
-   `workload`), a one-line `summary`, a `description` (what it means and what to check first), and
+2. Run `create_rule` with that rule (`alert`, `expr`, `for`, `severity`, `namespace`, `metric`,
+   `workload`; no `step`), a one-line `summary`, a `description` (what it means and what to check first), and
    `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first, then measures the
    rule again and creates exactly the body it measured, only if it is still usable.
 3. Answer: it is waiting for approval (with the rule in full: alert, expr, for, severity, the default
