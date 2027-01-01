@@ -22,6 +22,7 @@
 # - checked and skipped: the namespace's own rows for the answer's fields of the same name.
 # - alerts: what was received on that workload in the 14 days; alerts_status not_matched means no
 #   alert names that workload at all, so an empty list says nothing.
+# - not_listed: one sentence on the failures that were cut or never read, for the summary; empty when none.
 #
 # The answer is decide.data. Each entry's sentence is the gaps step's item with its key; a finding
 # copies it word for word with detail_from.
@@ -152,6 +153,7 @@ definition:
           "values_error": {{ Tasks['values'].error | default("") | to_json }},
           "values": {% if Tasks['values'].status == 'COMPLETED' and Tasks['values'].output %}{{ Tasks['values'].output.metrics | to_json }}{% else %}null{% endif %},
           "now": {% if Tasks.now.status == 'COMPLETED' and Tasks.now.output %}{{ Tasks.now.output.metrics | to_json }}{% else %}null{% endif %},
+          "alerts_read": {% if Tasks.alerts.status == 'COMPLETED' and Tasks.alerts.output %}true{% else %}false{% endif %},
           "alerts": {% if Tasks.alerts.status == 'COMPLETED' and Tasks.alerts.output %}{{ Tasks.alerts.output.groups | default([]) | to_json }}{% else %}null{% endif %}}
         expression: |
           (function () {
@@ -207,6 +209,7 @@ definition:
                 });
               });
             });
+            // to_json writes an empty list as null, so whether they were read is its own field.
             var received = {}, known = {};
             (data.alerts || []).forEach(function (g) {
               var o = (g.key || [])[0];
@@ -237,7 +240,7 @@ definition:
               r.days_up = up.length;
               r.shape = up.length >= Math.ceil(0.85 * H) && r.highest <= 3 * median ? "standing"
                 : H >= 6 && r.days.slice(0, Math.floor(H / 2)).every(function (v) { return v === 0; }) ? "new" : "bursts";
-              r.alerts_status = data.alerts === null ? "not_read" : known[r.workload] ? "matched" : "not_matched";
+              r.alerts_status = !data.alerts_read ? "not_read" : known[r.workload] ? "matched" : "not_matched";
               r.alerts = (received[r.workload] || []).slice(0, 8);
               r.key = r.workload + "|" + r.metric;
               list.push(r);
@@ -256,10 +259,14 @@ definition:
                   : r.alerts_status === "not_matched" ? "No alert received in that time names this workload."
                   : "Alerts received on this workload in that time: " + r.alerts.map(function (a) { return a.alert + " (" + a.events + ")"; }).join(", ") + ".");
             });
+            var unread = data.pick.not_read || [], left = [];
+            if (cut.length) left.push(cut.length + " more failure" + (cut.length > 1 ? "s" : "") + " found but not listed");
+            if (unread.length) left.push(unread.length + " failure metric" + (unread.length > 1 ? "s" : "") + " not read");
+            var not_listed = left.length ? "In " + ns + ", there was no room for everything: " + left.join(", ") + "." : "";
             var res = gaps.map(function (r) { return { key: r.key, sentence: r.sentence }; });
             return { status: "ok", namespace: ns, history_days: H, running_workloads: running, no_app_metrics: false,
                      checked: ARRIVES.concat([{ target: ns, check: "find_gaps" }]), skipped: [],
-                     gaps: gaps, minor: minor, cut: cut, names_not_read: data.pick.not_read, results: res };
+                     gaps: gaps, minor: minor, cut: cut, names_not_read: unread, not_listed: not_listed, results: res };
           })()
       timeout: "30s"
     # detail_from reads a list item from a step's output: one item per gap, keyed by its key.

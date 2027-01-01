@@ -15,7 +15,9 @@ Run `find_gaps` for every chosen namespace, all in the same turn. Under `decide.
   not judged. Never say it has no gaps; its open `unwatched`, `standing` and `skips_namespace` findings
   stay as they are;
 - `cut` (keys) and `names_not_read` (metrics): failures there was no room to list or to read. They are
-  still failures: say how many in the summary, and never close an open finding because of them;
+  still failures: never close an open finding because of them;
+- `not_listed`: how many those are, as a sentence. When it is not empty, copy it word for word into the
+  summary, for every namespace that has one;
 - `checked` and `skipped`: rows to copy as they are into the answer's fields of the same name.
 Never look for more failures yourself.
 
@@ -55,7 +57,8 @@ A gap in the plan's `closed`:
 **First, the rules the plan keeps.** A `rule` was measured on the days before its `on`, and the failure may have
 changed since. Take the `open` entries that stay open and have a `rule` whose `on` is missing or 3 or more days
 ago: at most 3 a run, those without `on` first, then the oldest `on`; between equals, the oldest `at`. Run
-`measure_rule` once for each, with the rule exactly as the plan has it:
+`measure_rule` once for each, with the rule exactly as the plan has it, without `step` (an older plan may
+hold one: leave it out of the plan too):
 - `usable`: it stays, with this run's ids and `on`;
 - `never_fired`, `missed_worst_day`, `too_noisy`, `no_failure`: it no longer holds. Take `rule` out of the entry and say
   so in evidence, with the verdict. The gap stays open and is now one without a measured rule;
@@ -67,9 +70,10 @@ highest `total`:
   with the label `find_gaps` named in `label`, and a window of 15m to 1h.
 - `n`: look at the counter once with `prometheus_execute` (the same `increase` over the day it rose
   most and over an ordinary day) and take a value ordinary days stay under.
-- `for`: 2 steps or more. `severity`: `warning`.
+- `for`: 2m or more, in whole minutes. `severity`: `warning`.
 - `alert`: PascalCase, what fails, e.g. `PaymentsQueueDropping`; not a name `get_event_rules` shows.
-Run `measure_rule` with it and the gap's `namespace`, `metric` and `workload`:
+Run `measure_rule` with it and the gap's `namespace`, `metric` and `workload`, and no `step`: the default is
+what created rules are evaluated at:
 - `usable`: the finding offers this rule;
 - `too_noisy`: raise `n` or `for`. A reason that says it fires while nothing fails or stays on too long
   usually means `expr` reads the counter's value: compare its `increase` over a window instead;

@@ -41,7 +41,7 @@ definition:
     - { id: expr, type: string, required: true, description: "The rule's PromQL expression, exactly as it would ship; it must use the metric" }
     - { id: for, type: string, required: true, description: "The rule's for, e.g. 5m; a whole number of steps, at least 2" }
     - { id: severity, type: string, required: false, default: "warning", description: "critical or warning" }
-    - { id: step, type: number, required: false, default: 60, description: "Evaluation interval in seconds" }
+    - { id: step, type: number, required: false, default: 30, description: "Evaluation interval in seconds; the default is what the Nudgebee agent evaluates created rules at" }
     - { id: namespace, type: string, required: true, description: "The gap's namespace" }
     - { id: metric, type: string, required: true, description: "The failure counter the rule is for, as find_gaps named it" }
     - { id: workload, type: string, required: true, description: "The gap's workload, as find_gaps named it" }
@@ -53,7 +53,7 @@ definition:
       params:
         scriptType: javascript
         input: >-
-          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.namespace | to_json }}, "metric": {{ Inputs.metric | to_json }}, "workload": {{ Inputs.workload | to_json }}}
+          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(30) | to_json }}, "ns": {{ Inputs.namespace | to_json }}, "metric": {{ Inputs.metric | to_json }}, "workload": {{ Inputs.workload | to_json }}}
         expression: |
           (function () {
             function secs(d) {
@@ -81,7 +81,7 @@ definition:
             })();
             var sev = String(data.severity || "warning").toLowerCase();
             if (sev !== "critical" && sev !== "warning") throw new Error("severity must be critical or warning");
-            var step = Number(data.step) || 60, f = secs(data["for"]);
+            var step = Number(data.step) || 30, f = secs(data["for"]);
             if (isNaN(f)) throw new Error("for must be a duration such as 2m");
             if (step < 15 || step > 300) throw new Error("step must be 15 to 300 seconds");
             var ns = String(data.ns || "").trim(), metric = String(data.metric || "").trim(), wl = String(data.workload || "").trim();
