@@ -1,0 +1,5 @@
+name: "End of a shift with marked decisions"
+trigger: fixtures/handover.json
+expect:
+  verdict: handed_over
+  runs: [shift_thread]

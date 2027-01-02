@@ -1,0 +1,57 @@
+# The shift's Slack thread: the first decision of a shift opens it, later ones reply in it, and the
+# handover replies once more and ends it, so the next decision opens a new one. One automation does all
+# three because the thread is kept in its state, which no other automation can read.
+# Change tier (it posts to Slack). It has no step that opens a channel or tags a person, and everything
+# the agent writes is escaped (&, < and >), so no text in it can become a mention or a link.
+summary: Post a decision to the shift's Slack thread, read the thread, or close it with the handover.
+slug: on_call_responder__shift_thread
+name: "Shift thread"
+description: "action decision: posts one decision to the shift's Slack thread, opening the thread if there is none. action read: answers the thread's posts with their reactions. action handover: posts the handover to the thread and ends it. Tags nobody and opens no channel."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: action, type: string, required: true, description: "decision, read or handover" }
+    - { id: channel, type: string, required: true, description: "The channel setting, word for word" }
+    - { id: text, type: string, default: "", description: "What to post, for decision and handover. Slack format, *bold* and line breaks; no links or mentions" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: open_thread
+      type: notifications.im
+      if: "{{ Inputs.action == 'decision' and not (State['thread'] | default('')) }}"
+      params:
+        provider: slack
+        channel: "{{ Inputs.channel }}"
+        message: "*On-Call Responder · practice run · shift from {{ now() | strftime('%d %b %Y, %H:%M') }} UTC*\nWhat I would have done with each alert. Nobody is tagged and nothing is changed. React with :white_check_mark: if a decision is right, :x: if it is wrong."
+      set_state:
+        thread: "{{ Self.output.message_id }}"
+        thread_channel: "{{ Self.output.channel }}"
+    - id: post
+      type: notifications.im
+      depends_on: [open_thread]
+      if: "{{ Inputs.action == 'decision' }}"
+      params:
+        provider: slack
+        channel: "{{ State['thread_channel'] }}"
+        message_thread_id: "{{ State['thread'] }}"
+        message: "{{ Inputs.text | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}"
+    - id: read
+      type: notifications.read_thread
+      if: "{{ Inputs.action == 'read' and State['thread'] | default('') != '' }}"
+      params:
+        provider: slack
+        channel_id: "{{ State['thread_channel'] }}"
+        thread_ts: "{{ State['thread'] }}"
+    - id: hand_over
+      type: notifications.im
+      if: "{{ Inputs.action == 'handover' and State['thread'] | default('') != '' }}"
+      params:
+        provider: slack
+        channel: "{{ State['thread_channel'] }}"
+        message_thread_id: "{{ State['thread'] }}"
+        message: "{{ Inputs.text | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}"
+      set_state:
+        thread: ""
+        thread_channel: ""
+  timeout: "5m"

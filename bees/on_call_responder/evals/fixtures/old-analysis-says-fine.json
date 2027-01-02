@@ -1,0 +1,2 @@
+{"event": {"event_type": "HighErrorCriticalLogs", "title": "Error log spike for /k8s/shop/orders-api", "computed_priority": "P1", "computed_score": 64, "cluster": "staging-1", "subject_namespace": "shop", "subject_name": "orders-api", "subject_owner": "orders-api", "subject_owner_kind": "Deployment", "starts_at": "2027-01-02T18:00:00Z"},
+ "context": {"pods": "0 of 2 ready, CrashLoopBackOff", "logs": "panic: missing DB_URL", "fired_in_30_days": 40, "analysis": {"analysed_at": "2026-12-30T09:00:00Z", "text": "Not impaired; cancelled requests are logged as errors."}}}

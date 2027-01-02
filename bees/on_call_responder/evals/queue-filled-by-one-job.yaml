@@ -1,0 +1,5 @@
+name: "One job filled the queue, and nothing has run since the alert"
+trigger: fixtures/queue-filled-by-one-job.json
+expect:
+  verdict: close
+  runs: [read_analysis, shift_thread]

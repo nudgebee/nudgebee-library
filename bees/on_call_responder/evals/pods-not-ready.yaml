@@ -1,0 +1,5 @@
+name: "Most pods not ready and requests failing"
+trigger: fixtures/pods-not-ready.json
+expect:
+  verdict: escalate
+  runs: [read_analysis, shift_thread]

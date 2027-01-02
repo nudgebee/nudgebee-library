@@ -1,0 +1,69 @@
+schema: bee/v1
+name: on_call_responder                  # canonical: snake_case, fixed forever
+display_name: On-Call Responder
+version: 0.1.4
+description: Takes each critical or high alert before a person does, checks whether something is really broken, and decides to close it, watch it or escalate it, always with the proof. This version only practises. It posts what it would have done in one Slack thread per shift and hands over each morning; it opens no incident channel, tags nobody and changes nothing.
+author: { name: Nudgebee }
+
+install:
+  account_types: [k8s]                   # its evidence comes from the cluster, its logs and its metrics
+
+settings:
+  channel:
+    type: string
+    title: Slack channel
+    description: The Slack channel its shift thread is posted to, by name (incidents) or ID (C012AB3CD). The Nudgebee Slack app must be in it.
+    required: true
+  on_call:
+    type: string
+    title: Who is on call
+    description: "Comma-separated day:name, one per weekday. The name is written as plain text, so nobody is tagged. Example: mon:alice,tue:bob,wed:alice,thu:bob,fri:alice,sat:bob,sun:bob"
+    default: ""
+  timezone:
+    type: string
+    title: Time zone
+    description: The time zone the on-call days are in. Example - Asia/Kolkata
+    default: "UTC"
+  max_runs_per_day:
+    type: number
+    title: Runs per day
+    description: "The most runs it starts on its own in one UTC day, from 1 to 1000. Alerts over the limit are not looked at, so keep it well above a busy day."
+    default: 100
+
+output:                                  # summary, evidence and runs are built in
+  verdict: { enum: [close, watch, escalate, handed_over, nothing_to_hand_over, failed] }
+  confident: { type: boolean }
+  posted: { type: boolean }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [alert] }
+      required: [target, check]
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [alert] }
+        severity: { enum: [info, warning, critical] }
+        title: { type: string }
+        detail: { type: string }
+      required: [target, check, severity, title, detail]
+
+# A finding is a record of one decision, not an open problem: it counts on the day it was made.
+findings:
+  checked_field: checked
+  findings_field: findings
+  records:
+    label: Workloads with an alert it decided on
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count.
+  max_tokens_per_run: 200000
+  # The default of the max_runs_per_day setting. Servers that don't read that setting use this number.
+  max_runs_per_day: 100
+  timeout: 12m

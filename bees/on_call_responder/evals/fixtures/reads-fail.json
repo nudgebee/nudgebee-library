@@ -1,0 +1,2 @@
+{"event": {"event_type": "LatencyAnomaly", "title": "Latency Anomaly detected for orders-api in namespace shop", "computed_priority": "P1", "computed_score": 64, "cluster": "staging-1", "subject_namespace": "shop", "subject_name": "orders-api", "subject_owner": "orders-api", "subject_owner_kind": "Deployment", "starts_at": "2027-01-02T10:07:00Z"},
+ "context": {"kubectl": "error: the cluster's agent is not connected", "prometheus": "error: timeout", "fired_in_30_days": 12, "analysis": null}}

@@ -1,0 +1,2 @@
+{"event": {"event_type": "KubePodNotReady", "title": "Pods of orders-api not ready", "computed_priority": "P0", "computed_score": 86, "cluster": "staging-1", "subject_namespace": "shop", "subject_name": "orders-api", "subject_owner": "orders-api", "subject_owner_kind": "Deployment", "starts_at": "2027-01-02T02:10:00Z"},
+ "context": {"pods": "1 of 3 ready, 14 restarts in 20 minutes", "http_5xx_rate_now": "31%", "logs": "connection refused: postgres:5432", "fired_in_30_days": 1, "analysis": null}}
