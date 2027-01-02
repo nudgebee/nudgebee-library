@@ -40,6 +40,9 @@ alert). Then its cause is only a lead. When it is about this very alert and show
 cause from it and don't look for it again. It is never proof of how things are now. Always look yourself:
 - the workload: its ready replicas, restarts and recent events (`kubectl_execute`, that namespace only);
 - what the alert measures, now and when it fired (`prometheus_execute`, or `logs_execute_v2` for a log alert).
+  A latency of 0 or an empty result means that nothing ran, and an error rate of 0 can: read the count as well.
+  When nothing ran, write "no runs since <time>", never "0s" or "recovered", and show that it is over with another read,
+  such as the last run that finished or how long new work waits now.
 The run has a token budget, and one wide log read can use a third of it. Give every `logs_execute_v2` command
 a `"limit"` of 50 or less, a filter on `message` and a window of minutes; end a `kubectl get events` with
 `| tail -n 20`. Stop reading once more evidence would not change the decision, and post it then: a run that
@@ -58,6 +61,10 @@ Take the first that fits.
   Why it fired means what made it happen. "One run took 300s" or "the p95 rose" only repeats the alert: find out
   what that run spent its time on. Long, with little work done, means it waited, so check what else was slow or
   busy at that time. If you can't find the cause, it is **watch**, and *Why* says that the cause is unknown.
+  "The queue was full" or "the workers were busy" is only half a cause, also when the stored investigation says it:
+  find what filled it. Read 50 log lines in which the worker starts a job, from the middle of the busy minutes, and
+  count them by job or automation. Name the one that has most of them, by its name or id. When none stands out, it
+  was load from many sources; say that. When you can't read it, what filled the queue is unknown.
 
 When the incident is open and holds other alerts, say so: a live run would add this one there.
 
@@ -73,8 +80,9 @@ Run `shift_thread` once with `action` `decision`, `channel` as the setting has i
   and *Why* says what you could not find out.
 - Escalate only: add `*Would tell:* <name>`, today's person from `on_call` in `timezone`; "nobody set for <day>"
   when there is none.
-- *Next step* deals with the cause. Suggest a higher threshold or a muted alert only when you know the cause and
-  it is harmless.
+- *Next step* deals with the cause. When one job or automation filled a queue, that is the one to limit or spread
+  out. Suggest more workers or replicas only when the load came from many sources. Suggest a higher threshold or a
+  muted alert only when you know the cause and it is harmless.
 - *Why* is at most two short sentences with the numbers you read. No links, mentions, or secrets from logs.
 
 If the post waits for approval, is refused or fails, `posted` is false; say so in `summary`, and don't post again.
