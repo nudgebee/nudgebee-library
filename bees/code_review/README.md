@@ -22,7 +22,7 @@ how serious it is (`[security · high]`). It never approves or requests changes.
 - **For one pull request, also a merged one:** choose **Run now** and write which, e.g. `acme/api#42`. A run by hand is
   a dry run unless you ask it to post.
 - The full comments are in the output of the run's *Review a pull request* automation.
-- A `/nubi review` comment always gets a posted review.
+- A `/nubi review` comment always gets an answer: a posted review, or a note that the review could not be completed.
 
 ## Large pull requests
 One review reads a limited amount of a very large change. When the change doesn't fit, the model picks the files that
