@@ -1,7 +1,7 @@
 schema: bee/v1
 name: code_review                        # canonical: snake_case, fixed forever
 display_name: Code Review
-version: 0.4.5
+version: 0.4.6
 description: Reviews GitHub pull requests when they are opened, and again whenever a member comments /nubi review. It checks out the repository, reads the change with the code agent, and posts one comment-only review — a summary first, then comments on the changed lines. Teams choose what it looks for (correctness, security, design, performance, tests, or their own rules in the repository), can give it instructions for every review, can ask for one kind or one concern with /nubi review security check the migration is safe, and can start with a dry run that posts nothing.
 author: { name: Nudgebee }
 
@@ -109,7 +109,7 @@ findings:
     label: Pull requests reviewed
     value_label: Comments
   # Counts every review_pr run that finished: also dry runs, a pull request reviewed again, and one that was too
-  # large or had nothing to review.
+  # large, had nothing to review, or could not be reviewed.
   outcome:
     label: Pull request review runs
     automation: review_pr
