@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install deps
-        run: pip install pyyaml jsonschema
+        run: pip install pyyaml jsonschema jinja2
       - name: Validate templates against schema
         run: python3 scripts/validate.py
       - name: Check the catalogue pins each task agent's version and checksum

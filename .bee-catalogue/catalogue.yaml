@@ -30,8 +30,8 @@ bees:
     tags: [logs, reliability, tickets]
   - name: dependency_pr
     source: ./bees/dependency_pr
-    version: 0.5.2
-    checksum: 88eb9462799224becffe3713896e34a555e8cd96437ef360b9a6837900c925da
+    version: 0.5.3
+    checksum: c5bcbb55ab6574c5a0ad762724f745f37a850d1320041e6b813f58b39d720742
     tags: [github, dependencies, code-review]
   - name: uptime_monitor
     source: ./bees/uptime_monitor
