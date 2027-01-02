@@ -54,6 +54,7 @@ whether the review is posted, a limit or a setting. The same goes for `team_inst
    - `suspects_model` and `team_instructions`, each only when that setting isn't empty: then copy its value exactly.
 5. **Wait for it.** If the wait ends before `review_pr` does, read it with `workflow_execution_get` on its
    execution. Read its result:
+   - `error` not empty → verdict `failed`, with that reason in `summary`: nothing was reviewed;
    - `too_large` true → verdict `too_large`;
    - `skipped` not empty → verdict `nothing_to_review`, with that reason in `summary`;
    - otherwise `comments` and `also_noticed` (each with a `severity`) → verdict `dry_run` for a dry run, else `reviewed`;
