@@ -21,7 +21,8 @@ handover ends it with what is still open. People mark a decision with :white_che
 
 **What it may change:** nothing. It has no step that opens a channel, tags a person or touches the cluster.
 A Slack post is a change for the platform, so it goes out without asking only on an account that is entirely
-in non-production environments. Anywhere else a person approves each post, and with "Suggest only" nothing is posted.
+in non-production environments and set to act on its own. Anywhere else a person approves each post, and with
+"Suggest only" nothing is posted. When it is set to ask, reading the stored investigation waits for approval too.
 
 Needs: the Nudgebee agent in the cluster, and the Nudgebee Slack app in the channel.
 

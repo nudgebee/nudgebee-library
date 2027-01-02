@@ -1,0 +1,5 @@
+name: "One slow run raised the p95, and nothing says why it was slow"
+trigger: fixtures/one-slow-run.json
+expect:
+  verdict: watch
+  runs: [read_analysis, shift_thread]

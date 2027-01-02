@@ -51,6 +51,9 @@ Take the first that fits.
 - **close**: you have seen that nothing is broken now, and you can say why the alert fired. Both are needed.
   "It fired often before" and "the score is low" are not proof. An alert that keeps coming back can still be
   closed; say how often it came, and what would stop it.
+  Why it fired means what made it happen. "One run took 300s" or "the p95 rose" only repeats the alert: find out
+  what that run spent its time on. Long, with little work done, means it waited, so check what else was slow or
+  busy at that time. If you can't find the cause, it is **watch**, and *Why* says that the cause is unknown.
 
 When the incident is open and holds other alerts, say so: a live run would add this one there.
 
@@ -66,6 +69,8 @@ Run `shift_thread` once with `action` `decision`, `channel` as the setting has i
   and *Why* says what you could not find out.
 - Escalate only: add `*Would tell:* <name>`, today's person from `on_call` in `timezone`; "nobody set for <day>"
   when there is none.
+- *Next step* deals with the cause. Suggest a higher threshold or a muted alert only when you know the cause and
+  it is harmless.
 - *Why* is at most two short sentences with the numbers you read. No links, mentions, or secrets from logs.
 
 If the post waits for approval, is refused or fails, `posted` is false; say so in `summary`, and don't post again.
