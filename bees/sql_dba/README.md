@@ -66,7 +66,7 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
-- **One card for one problem** (0.19.0, #47944). The task agent says which open findings have one cause:
+- **One card for one problem** (0.20.0, #47944). The task agent says which open findings have one cause:
   deadlocks, lock waits and blocking on the same table, or a regression, a slower critical query and lock
   waits of the same query. The page then shows one card and makes one ticket for all of them. Everything
   else stays a card of its own. It needs a platform that groups findings; an older one shows them as
@@ -74,7 +74,23 @@ What changed since v0.5:
   - Sweeps share a problem: each adds the findings it knows about under the name the problem has.
   - A finding the platform opens after a sweep joins its problem on a later sweep, so it can be on its
     own until then.
-
+- **Findings for a database outside its usual range** (0.19.0, #43632). Connections (every engine),
+  query CPU and query waits (SQL Server) each open a warning when a reading is far above the
+  database's own last 28 days: 3 standard deviations and 50% above the mean, once 14 days are known.
+  - A quiet database opens none: below 20 connections, 10 minutes of CPU a day or an hour of waits a
+    day, nothing is judged.
+  - It opens on one reading and closes after two normal ones in a row.
+- **Index advice on MySQL** (0.19.0, #43632, `index_advice`, daily hygiene): the large tables whose rows
+  are read without an index, with the statements behind it, the existing indexes, the writes a new
+  index would add to, and one advice per table. Unverified: no query plan is read. It needs
+  `performance_schema`; a table only a backup reads is left out.
+- **Index advice on PostgreSQL shows its numbers and names its queries** (0.19.0, #43632).
+  - Write counts showed as `?` when the run wrote them right after `=`, where masking replaces numbers.
+    The query now writes every number with separators, and the advice never puts one there.
+  - A long statement was cut before its `WHERE`, so the advice for one table changed from day to day. The
+    query now returns the `WHERE` itself. When it still can't be read, no index is suggested.
+  - Every suggested index names the queryids it is for, and the title says when more tables are read whole
+    than the five it advises on.
 - **"Checks not run" says why, and is right on a deadlocks sweep** (0.18.1, #48069).
   - A deadlocks sweep now lists a database it could not reach as `deadlock_gate` not run, with the
     reason. It named the database in its summary but reported nothing as skipped. A SQL Server whose
@@ -234,9 +250,8 @@ What changed since v0.4:
   is set). Warning at 80%, critical at 95%.
 - **Usual-range readings:** connections per database every twelve hours (every engine), and each SQL
   Server database's CPU and query waits over the last 24 hours (Query Store). They are levels, not
-  running totals, so a missed sweep doesn't look like a spike. No finding opens on them yet: the
-  platform's baseline rule has no floor (a quiet database going from 1 session to 2 would open
-  one), so their rules come with that floor, once 14 days of history exist.
+  running totals, so a missed sweep doesn't look like a spike. Since 0.19.0 a reading far above the
+  database's usual range opens a finding.
 - **Tickets:** a critical hygiene finding, a repeating deadlock and a regressed query offer a
   ticket on the task agent's page ("needs a ticket"), one per episode; a second click comments on it.
 
@@ -368,13 +383,11 @@ What changed since v0.4:
 
 v0.1's ledger issue and weekly report are gone: the task agent's page and the report channel replace them.
 
-Baselines (critical queries) only ever warn: a platform rule of that kind has no critical level.
+Baselines (critical queries, connections, CPU and waits) only ever warn: a platform rule of that kind has no critical level.
 Query Store must be collecting: a full (read-only) store is reported as not checked, not as an
 idle day.
 
-**Later:** findings when connections, CPU or waits go far above their usual range (needs a
-floor on the platform's baseline rule), index advice on MySQL, plans for PostgreSQL index advice,
-and regressions on PostgreSQL and MySQL.
+**Later:** plans for PostgreSQL and MySQL index advice, and regressions on PostgreSQL and MySQL.
 
 ## Setup
 - **One SQL integration per database,** named after it. On RDS and Cloud SQL, use the instance

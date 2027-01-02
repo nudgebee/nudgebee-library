@@ -1,7 +1,7 @@
 schema: bee/v1
 name: sql_dba                            # canonical: snake_case, fixed forever
 display_name: SQL DBA
-version: 0.19.0
+version: 0.20.0
 description: Checks your SQL Server, PostgreSQL and MySQL databases the way a DBA would - daily hygiene with index advice from the workload and how full each connection limit is, every twelve hours the deadlocks and blocking that repeat, and every day the top statements on every engine and, on SQL Server, the waits, critical queries and regressions, with the code behind them, and for a query that got slower, when it got slow and what changed around then. On SQL Server, also the serious errors system_health recorded. For databases on RDS, also the instance's events, replica lag, exported error log, load, Enhanced Monitoring OS numbers and Performance Insights top statements, read through its AWS account; for databases on Cloud SQL, the instance's state, incidents, scheduled maintenance, recovery settings and deadlock logs, read through its GCP account. Findings live on the task agent's page; the team hears about them only when something changed.
 author: { name: Nudgebee }
 
@@ -193,8 +193,7 @@ findings:
     # Readings for each database's usual range, taken as levels, never as running totals: a counter's
     # amount is "since the last read", so a missed sweep would double it. sessions every twelve hours
     # (deadlocks sweep, every engine); CPU and waits of the last 24 hours from Query Store (performance
-    # sweep, SQL Server). No rule reads them yet: a baseline rule has no floor, so a quiet database
-    # (1 session, then 2) would open on noise. Their rules come with one, after 14 days of history.
+    # sweep, SQL Server). connections_high, cpu_high and waits_high below read them.
     sessions: { kind: gauge, unit: sessions }
     db_cpu_ms: { kind: gauge, unit: milliseconds }
     db_wait_ms: { kind: gauge, unit: milliseconds }
@@ -211,6 +210,13 @@ findings:
     # doubles a day and would open false findings. Waits are on the dashboard until the platform
     # scales a counter's amount by the time between reads. Baselines only ever warn.
     critical_query_slower: { kind: baseline, metric: query_avg_ms, window: 28d, min_days: 7, change: 0.5, title: "Critical query slower than usual" }
+    # A database far outside its own last 28 days: 3 standard deviations and 50% above its mean, from 14
+    # days of history on. min is the floor: below 20 connections, 10 minutes of CPU a day or an hour of
+    # waits a day, a quiet database's ordinary noise (1 session, then 2) would open one. Each opens on
+    # one reading and closes after two normal ones in a row.
+    connections_high: { kind: baseline, metric: sessions, window: 28d, min_days: 14, change: 0.5, min: 20, title: "Connections above the usual range" }
+    cpu_high: { kind: baseline, metric: db_cpu_ms, window: 28d, min_days: 14, change: 0.5, min: 600000, title: "Query CPU above the usual range" }
+    waits_high: { kind: baseline, metric: db_wait_ms, window: 28d, min_days: 14, change: 0.5, min: 3600000, title: "Query waits above the usual range" }
     # The task agent reports 1 for a query whose last 24h average is twice its week before (Query Store).
     query_regression: { kind: sum_over, metric: query_regressed, window: 7d, warning: 1, title: "Query regressed", next: ticket }
     # A query heavy on lock waits on two sweeps in a week; its note names the pattern and the code.

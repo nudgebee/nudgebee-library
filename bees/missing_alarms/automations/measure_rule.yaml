@@ -41,7 +41,7 @@ definition:
     - { id: expr, type: string, required: true, description: "The rule's PromQL expression, exactly as it would ship; it must use the metric" }
     - { id: for, type: string, required: true, description: "The rule's for, e.g. 5m; a whole number of steps, at least 2" }
     - { id: severity, type: string, required: false, default: "warning", description: "critical or warning" }
-    - { id: step, type: number, required: false, default: 60, description: "Evaluation interval in seconds" }
+    - { id: step, type: number, required: false, default: 30, description: "Evaluation interval in seconds; the default is what the Nudgebee agent evaluates created rules at" }
     - { id: namespace, type: string, required: true, description: "The gap's namespace" }
     - { id: metric, type: string, required: true, description: "The failure counter the rule is for, as find_gaps named it" }
     - { id: workload, type: string, required: true, description: "The gap's workload, as find_gaps named it" }
@@ -53,7 +53,7 @@ definition:
       params:
         scriptType: javascript
         input: >-
-          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(60) | to_json }}, "ns": {{ Inputs.namespace | to_json }}, "metric": {{ Inputs.metric | to_json }}, "workload": {{ Inputs.workload | to_json }}}
+          {"alert": {{ Inputs.alert | to_json }}, "expr": {{ Inputs.expr | to_json }}, "for": {{ Inputs.for | to_json }}, "severity": {{ Inputs.severity | default("warning") | to_json }}, "step": {{ Inputs.step | default(30) | to_json }}, "ns": {{ Inputs.namespace | to_json }}, "metric": {{ Inputs.metric | to_json }}, "workload": {{ Inputs.workload | to_json }}}
         expression: |
           (function () {
             function secs(d) {
@@ -81,7 +81,7 @@ definition:
             })();
             var sev = String(data.severity || "warning").toLowerCase();
             if (sev !== "critical" && sev !== "warning") throw new Error("severity must be critical or warning");
-            var step = Number(data.step) || 60, f = secs(data["for"]);
+            var step = Number(data.step) || 30, f = secs(data["for"]);
             if (isNaN(f)) throw new Error("for must be a duration such as 2m");
             if (step < 15 || step > 300) throw new Error("step must be 15 to 300 seconds");
             var ns = String(data.ns || "").trim(), metric = String(data.metric || "").trim(), wl = String(data.workload || "").trim();
@@ -259,7 +259,7 @@ definition:
             }
             var rule = "`" + b.alert + "`: `" + b.expr + "` for " + b["for"] + ", severity " + b.severity;
             function answer(verdict, why, extra) {
-              var r = { verdict: verdict, reason: why, body: b, fire: p.fire || "", metric: p.metric, workload: p.workload };
+              var r = { verdict: verdict, reason: why, on: new Date(p.end_unix * 1000).toISOString().slice(0, 10), body: b, fire: p.fire || "", metric: p.metric, workload: p.workload };
               for (var k in (extra || {})) r[k] = extra[k];
               var text = "Rule " + rule + ". " + why;
               r.results = [{ key: "proof", verdict: verdict, sentence: text }];
@@ -293,7 +293,8 @@ definition:
               (q.payload || []).forEach(function (r) { var v = r.values || []; if (Number(v[v.length - 1]) > 0) H = Math.max(H, Number(String(q.query_key).slice(1)) + 1); });
             });
             var most = Math.max(2, Math.ceil(5 * H / 14));
-            var period = "in the last " + H + " days";
+            // Dated: the sentence is shown for as long as the plan keeps the rule.
+            var period = "in the " + H + " days to " + hm(p.end_unix).slice(0, 5);
             if (H < 3) return answer("too_early", "Not measured: the metrics store holds " + H + " day(s) of application metrics of " + p.ns + "; a rule is measured from 3 days on.");
             var top = Math.max.apply(null, rose), topDay = rose.indexOf(top);
             if (!(top > 0)) return answer("no_failure", "Not measured: " + p.metric + " did not rise on " + p.ns + "/" + p.workload + " " + period + ", so there is nothing to test the rule against.");

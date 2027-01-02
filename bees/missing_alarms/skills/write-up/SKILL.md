@@ -9,13 +9,14 @@ description: The plan's shape, how each gap becomes a finding, which findings st
 {"v": 2,
  "open": [{"t": "<namespace>/<workload>", "c": "unwatched:<metric>", "ti": "<title>", "at": "YYYY-MM-DD",
            "k": "<gap key>", "wf": "<workflow id>", "ex": "<execution id>",
-           "rule": {"alert": "...", "expr": "...", "for": "5m", "sev": "warning", "step": 60,
-                    "ns": "<namespace>", "m": "<metric>", "w": "<workload>", "wf": "<measure_rule workflow id>", "ex": "<its execution id>"}}],
+           "rule": {"alert": "...", "expr": "...", "for": "5m", "sev": "warning",
+                    "ns": "<namespace>", "m": "<metric>", "w": "<workload>", "on": "<its `on`>",
+                    "wf": "<measure_rule workflow id>", "ex": "<its execution id>"}}],
  "closed": [{"t": "...", "c": "...", "o": "not_needed|watched|gone", "hi": 0, "at": "YYYY-MM-DD"}],
  "created": [{"t": "...", "c": "...", "alert": "...", "rule_id": "...", "at": "YYYY-MM-DD", "sweeps": 0}]}
 ```
-`rule` only when `measure_rule` said `usable`. `hi` is the gap's `highest` when it was closed. Caps:
-`open` 10, `closed` 60, `created` 10; oldest out first. The platform keeps at most 16 KB and keeps
+`rule` only when `measure_rule` said `usable`; its `on` is the day it was measured, from the same
+answer. `hi` is the gap's `highest` when it was closed. Caps: `open` 10, `closed` 60, `created` 10; oldest out first. The platform keeps at most 16 KB and keeps
 the old plan when a new one is larger, so stay under 12 KB: drop the oldest `closed` first. A target
 and check, once written, never change. A plan with another `v` is an older version's: start empty.
 
@@ -49,7 +50,8 @@ count), the rule quoted, and each rule body tried with its verdict.
 For each `open` entry, from this run's `find_gaps`, the first line that fits:
 - an alert rule uses it now: to `closed` (`watched`) and `checked`;
 - still listed, by its `k` or with its metric in `same_as` on the same workload: keep it, with this
-  run's `ex` (and that entry's key as `k`); keep its `rule` without measuring again;
+  run's `ex` (and that entry's key as `k`); keep its `rule` unless the coverage skill's
+  step 4 measured it again and it no longer holds;
 - its `k` is in `cut`, or its metric in `names_not_read`: it still fails, there was no room to list it.
   Keep it as it is, with its old `ex`;
 - `no_app_metrics`: true again: keep it. In `find_gaps`' `checked` rows: to `closed` (`gone`), those
@@ -64,8 +66,8 @@ For each `open` entry, from this run's `find_gaps`, the first line that fits:
 1. Find the entry in `open` with its `rule` (the plan in the run message). A finding made by a run by
    hand is not in the plan: take the rule from its `fix_code` and evidence, and say you did. No measured
    rule: say a rule is created only after `measure_rule` found it usable, and stop.
-2. Run `create_rule` with that rule (`alert`, `expr`, `for`, `severity`, `step`, `namespace`, `metric`,
-   `workload`), a one-line `summary`, a `description` (what it means and what to check first), and
+2. Run `create_rule` with that rule (`alert`, `expr`, `for`, `severity`, `namespace`, `metric`,
+   `workload`; no `step`), a one-line `summary`, a `description` (what it means and what to check first), and
    `finding_target` / `finding_check` = the entry's `t` / `c`. It asks a person first, then measures the
    rule again and creates exactly the body it measured, only if it is still usable.
 3. Answer: it is waiting for approval (with the rule in full: alert, expr, for, severity, the default

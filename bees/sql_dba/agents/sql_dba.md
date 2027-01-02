@@ -166,7 +166,7 @@ is not listed: the platform already keeps what the sweep before said about it.
 - **One check that could not run on a database that passed:** its query or call failed, or its
   skill says it is not run because a setting it needs is off and can be turned on (Query Store
   off, wait capture off, `pg_stat_statements` not loaded, `performance_schema` off: that one also
-  covers MySQL `index_unused` and `hygiene_connections`), or deadlocks says to list
+  covers MySQL `index_unused`, `index_advice` and `hygiene_connections`), or deadlocks says to list
   `deadlock_gate`. `check` is the name it would have had in `checked`, with `target` as there.
 - **Cloud reads:** a failed `resource` (entry) check is a finding, so the reads that depend on it
   are not listed. An Aurora cluster with no writer: each cloud read that sweep makes for it, with

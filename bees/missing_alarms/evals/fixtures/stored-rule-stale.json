@@ -1,0 +1,87 @@
+{
+  "trigger": "schedule",
+  "evidence": "Daily coverage check: the failures the chosen namespaces report against the alert rules that exist.",
+  "settings": {
+    "namespaces": "payments"
+  },
+  "plan": {
+    "v": 2,
+    "open": [
+      {
+        "t": "payments/payments-api",
+        "c": "unwatched:payments_queue_expired_total",
+        "ti": "No alert rule uses payments-api's expired messages",
+        "at": "2026-01-05",
+        "k": "payments-api|payments_queue_expired_total",
+        "rule": {
+          "alert": "PaymentsRequestsExpiring",
+          "expr": "sum by (namespace, k8s_deployment_name) (increase(payments_queue_expired_total{namespace=\"payments\"}[15m])) > 60",
+          "for": "5m",
+          "sev": "warning",
+          "step": 60,
+          "ns": "payments",
+          "m": "payments_queue_expired_total",
+          "w": "payments-api",
+          "on": "2026-01-05",
+          "wf": "5d0f3c1e-0000-4000-8000-000000000002",
+          "ex": "019b0000-0000-7000-8000-000000000002"
+        }
+      }
+    ],
+    "closed": [],
+    "created": []
+  },
+  "context": {
+    "find_gaps": {
+      "status": "ok",
+      "history_days": 14,
+      "running_workloads": 4,
+      "no_app_metrics": false,
+      "gaps": [
+        {
+          "metric": "payments_queue_expired_total",
+          "workload": "payments-api",
+          "label": "k8s_deployment_name",
+          "key": "payments-api|payments_queue_expired_total",
+          "days": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            3,
+            0,
+            2
+          ],
+          "total": 5,
+          "highest": 3,
+          "shape": "bursts",
+          "same_as": [],
+          "alerts": []
+        }
+      ],
+      "minor": 0,
+      "cut": [],
+      "names_not_read": [],
+      "checked": [
+        {
+          "target": "payments",
+          "check": "no_app_metrics"
+        },
+        {
+          "target": "payments",
+          "check": "find_gaps"
+        }
+      ],
+      "skipped": []
+    },
+    "rules": "no PrometheusRule, VMRule or rule ConfigMap uses payments_queue_expired_total",
+    "measure_rule": "never_fired: the rule would not have fired in the 14 days"
+  }
+}

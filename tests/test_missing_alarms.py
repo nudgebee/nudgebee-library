@@ -71,14 +71,15 @@ class FindGapsDecideTest(unittest.TestCase):
     NS = "payments"
     END = 1767225600
 
-    def decide(self, now, values=(), names=()):
+    def decide(self, now, values=(), names=(), not_read=(), alerts_read=True, alerts=None):
         step = [t for t in load("find_gaps")["definition"]["tasks"] if t["id"] == "decide"][0]
         data = {
             "window": {"ns": self.NS, "end_unix": self.END},
-            "pick": {"names": list(names), "not_read": []},
+            "pick": {"names": list(names), "not_read": list(not_read) or None},
             "names_status": "COMPLETED", "values_status": "COMPLETED", "now_status": "COMPLETED",
             "names_error": "", "values_error": "", "now_error": "",
-            "values": list(values), "alerts": [],
+            # The platform's to_json writes an empty list as null.
+            "values": list(values), "alerts_read": alerts_read, "alerts": alerts,
             "now": [{"query_key": k, "payload": [{"metric": {}, "values": [v]}] if v else []} for k, v in now.items()],
         }
         script = "var data = %s; console.log(JSON.stringify(%s));" % (json.dumps(data), step["params"]["expression"].strip().rstrip(";"))
@@ -93,6 +94,12 @@ class FindGapsDecideTest(unittest.TestCase):
             # Not judged, so never listed as checked: its open findings stay.
             self.assertEqual(got["checked"], [], kind)
             self.assertEqual([(r["target"], r["check"]) for r in got["skipped"]], [(self.NS, "find_gaps")], kind)
+
+    def test_no_metrics_here_does_not_say_no_alert_covers_it(self):
+        # The namespace may report to a store Nudgebee does not read, with alerts of its own there.
+        sentence = self.decide({"statefulsets": 1})["results"][0]["sentence"]
+        self.assertNotIn("no alert", sentence.lower())
+        self.assertIn("Alerts that read another store may still cover them.", sentence)
 
     def test_window_asks_for_every_workload_kind(self):
         window = [t for t in load("find_gaps")["definition"]["tasks"] if t["id"] == "window"][0]["params"]["expression"]
@@ -135,6 +142,34 @@ class FindGapsDecideTest(unittest.TestCase):
         got = self.decide({"own": 9, "h00": 5, "h01": 5, "h02": 5}, values, ["payments_dropped_total"])
         self.assertEqual([(g["key"], g["total"], g["days"]) for g in got["gaps"]], [("api|payments_dropped_total", 42, [0, 40, 2])])
 
+    def failures(self, count):
+        ts = [self.END - i * 86400 for i in (2, 1, 0)]
+        names = ["payments_step%d_dropped_total" % i for i in range(count)]
+        values = [{"query_key": "m%02d" % i, "payload": [{"metric": {"app": "api"}, "timestamps": ts, "values": [0, 40 * (i + 1), 2]}]} for i in range(count)]
+        return {"now": {"own": 9, "h00": 5, "h01": 5, "h02": 5}, "values": values, "names": names}
+
+    def test_no_alerts_is_not_alerts_that_could_not_be_read(self):
+        none = self.decide(**self.failures(1))["gaps"][0]
+        self.assertEqual(none["alerts_status"], "not_matched")
+        self.assertIn("No alert received in that time names this workload.", none["sentence"])
+        failed = self.decide(**self.failures(1), alerts_read=False)["gaps"][0]
+        self.assertEqual(failed["alerts_status"], "not_read")
+        self.assertIn("could not be read", failed["sentence"])
+        named = self.decide(**self.failures(1), alerts=[{"key": ["api", "ApiDown"], "events": 4, "buckets_active": 2}])["gaps"][0]
+        self.assertIn("ApiDown (4)", named["sentence"])
+
+    def test_alerts_read_comes_from_the_step_not_from_its_list(self):
+        step = [t for t in load("find_gaps")["definition"]["tasks"] if t["id"] == "decide"][0]
+        self.assertIn('"alerts_read": {% if Tasks.alerts.status == \'COMPLETED\'', step["params"]["input"])
+
+    def test_what_was_not_listed_is_said_in_one_sentence(self):
+        everything = self.decide(**self.failures(2))
+        self.assertEqual((everything["not_listed"], everything["names_not_read"]), ("", []))
+        got = self.decide(**self.failures(11), not_read=["payments_x_failed_total"])
+        self.assertEqual((len(got["gaps"]), len(got["cut"])), (8, 3))
+        self.assertEqual(got["not_listed"], "In payments, there was no room for everything: 3 more failures found but not listed, 1 failure metric not read.")
+        self.assertEqual(self.decide(**self.failures(9))["not_listed"], "In payments, there was no room for everything: 1 more failure found but not listed.")
+
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the steps' scripts")
 class RuleVerdictTest(unittest.TestCase):
@@ -147,10 +182,11 @@ class RuleVerdictTest(unittest.TestCase):
 
     # firings: [labels, first minute, minutes] from the start of the 14 days; counters: [labels, rises].
     SCRIPT = """
-      var c = %s, step = 60;
+      var c = %s, step = 30;
       function run(id, data) { return new Function("data", "return " + c.steps[id])(data); }
       var plan = run("plan", { alert: "PaymentsDropping", expr: "payments_dropped_total > 0", "for": "5m", severity: "warning",
-                               step: step, ns: "payments", metric: "payments_dropped_total", workload: "payments-api" });
+                               ns: "payments", metric: "payments_dropped_total", workload: "payments-api" });
+      if (plan.body.step !== step) throw new Error("the default step is " + plan.body.step);
       var end = plan.end_unix, begin = end - 14 * 86400;
       function points(f, from, to) {
         var out = [], first = begin + f[1] * 60;
@@ -204,6 +240,15 @@ class RuleVerdictTest(unittest.TestCase):
         self.assertEqual((got["verdict"], got["firings"]), ("usable", 2))
         self.assertIn("(the counter rose by 140 there that day)", got["results"][0]["sentence"])
 
+    def test_the_measurement_says_which_days_it_read(self):
+        # The plan keeps the rule and its sentence for days: "the last 14 days" would soon be wrong.
+        for firings, verdict in (([[self.API, self.at(9, 5), 20]], "usable"), ([], "never_fired")):
+            got = self.measure(firings)
+            self.assertEqual(got["verdict"], verdict)
+            self.assertRegex(got["on"], r"^\d{4}-\d\d-\d\d$")
+            self.assertIn("in the 14 days to " + got["on"][5:], got["results"][0]["sentence"])
+            self.assertNotIn("in the last", got["results"][0]["sentence"])
+
     def test_a_rule_that_never_clears_is_not_usable(self):
         # One firing however long it lasts, so the number of firings alone lets it through.
         for name, start, minutes in (("always on", 0, self.at(14)), ("on since the failure", self.at(9, 5), self.at(5)),
@@ -220,8 +265,8 @@ class RuleVerdictTest(unittest.TestCase):
 
     def test_a_failure_that_lasts_may_fire_for_as_long(self):
         rises = [[{"k8s_deployment_name": "payments-api"}, [0] * 8 + [300, 900, 200, 0, 0, 0]]]
-        # Two days and a half, and the hour its window needs to clear after midnight.
-        got = self.measure([[self.API, self.at(8, 13), self.at(2, 12) + 1]], rises)
+        # Two days and a half, and the hour its window needs to clear after midnight (the half minute is one evaluation).
+        got = self.measure([[self.API, self.at(8, 13), self.at(2, 12) + 0.5]], rises)
         self.assertEqual((got["verdict"], got["quiet_day_minutes"]), ("usable", 60))
 
     def test_another_workloads_firing_is_not_this_ones(self):
