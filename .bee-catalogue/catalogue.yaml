@@ -10,8 +10,8 @@ bees:
     tags: [kubernetes, upgrade]
   - name: image_cve_fix
     source: ./bees/image_cve_fix
-    version: 1.12.0
-    checksum: b62bed26cb2435b23aa2402358d25f5954ab762cd8b7af2a2d8776abf729b3b8
+    version: 1.12.1
+    checksum: 9ef12d3b1ecee9e0ab4369351837a4f58a3e17cc6db0f502afb6bc7330956423
     tags: [kubernetes, security, cve]
   - name: code_review
     source: ./bees/code_review

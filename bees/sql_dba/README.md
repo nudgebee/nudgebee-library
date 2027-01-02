@@ -66,6 +66,10 @@ What changed since v0.5:
     pass on the citations of a fix gives the file alone. A pattern whose fix is already in an open pull request
     links that pull request.
 
+- **Index advice names statements for every table** (0.20.1, #50996). On MySQL, one busy table could take all
+  20 statements the query returns, and the others were listed as having none. Each of the five tables now
+  has its own three. On PostgreSQL, counts that were never reset now say "since at least" the server's last
+  start, because they can go back further.
 - **One card for one problem** (0.20.0, #47944). The task agent says which open findings have one cause:
   deadlocks, lock waits and blocking on the same table, or a regression, a slower critical query and lock
   waits of the same query. The page then shows one card and makes one ticket for all of them. Everything
@@ -293,7 +297,8 @@ What changed since v0.4:
 - **Performance sweep, daily.** SQL Server (`skills/performance-sqlserver`, from Query Store and
   `sys.dm_os_wait_stats`):
   - **waits** per server: the wait types with at least 1% of the server's wait time, as a
-    counter per wait type, for the dashboard. No "waits above usual" finding yet: a counter's day
+    counter per wait type, for the dashboard. No "waits above usual" finding for the
+    server yet (`waits_high` is for one database, from `db_wait_ms`): a counter's day
     is "since the last read", so a missed sweep would double a day and look like a spike. That
     needs the platform to scale a counter's amount by the time between reads;
   - **top queries**: the ten that took the most time in the last 24 hours, as one info finding per

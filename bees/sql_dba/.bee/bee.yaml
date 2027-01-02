@@ -1,7 +1,7 @@
 schema: bee/v1
 name: sql_dba                            # canonical: snake_case, fixed forever
 display_name: SQL DBA
-version: 0.20.0
+version: 0.20.1
 description: Checks your SQL Server, PostgreSQL and MySQL databases the way a DBA would - daily hygiene with index advice from the workload and how full each connection limit is, every twelve hours the deadlocks and blocking that repeat, and every day the top statements on every engine and, on SQL Server, the waits, critical queries and regressions, with the code behind them, and for a query that got slower, when it got slow and what changed around then. On SQL Server, also the serious errors system_health recorded. For databases on RDS, also the instance's events, replica lag, exported error log, load, Enhanced Monitoring OS numbers and Performance Insights top statements, read through its AWS account; for databases on Cloud SQL, the instance's state, incidents, scheduled maintenance, recovery settings and deadlock logs, read through its GCP account. Findings live on the task agent's page; the team hears about them only when something changed.
 author: { name: Nudgebee }
 
@@ -206,7 +206,8 @@ findings:
     # momentary wait. A sweep that finds a session waiting 30s or more counts once; twice in 7 days
     # is a finding. Live blocking is the product alert path's job.
     blocking_repeat: { kind: sum_over, metric: long_blocks, window: 7d, warning: 2, title: "Blocking repeats" }
-    # No baseline on wait_ms yet: a counter's amount is "since the last read", so a missed sweep
+    # No baseline on wait_ms (the whole server's waits; waits_high below reads db_wait_ms, one
+    # database's) yet: a counter's amount is "since the last read", so a missed sweep
     # doubles a day and would open false findings. Waits are on the dashboard until the platform
     # scales a counter's amount by the time between reads. Baselines only ever warn.
     critical_query_slower: { kind: baseline, metric: query_avg_ms, window: 28d, min_days: 7, change: 0.5, title: "Critical query slower than usual" }

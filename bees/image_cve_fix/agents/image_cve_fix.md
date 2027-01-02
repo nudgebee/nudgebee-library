@@ -192,9 +192,9 @@ End with a ```json block. All fields are required, and `evidence` is never omitt
   shows it with a Copy button.
   `fix_code` (only then): that one command, ready to run, with the real release, chart, version and
   namespace as you read them. No quotes and no placeholder; when a part couldn't be read, leave
-  `fix_code` out and say in `detail` which part is missing. Never one that goes to a version whose scan is
-  missing or was not `upgrade` (read-scan), and `detail` gives the level `assess_upgrade` returned, since a
-  person runs it without a pull request to review.
+  `fix_code` out and say in `detail` which part is missing. Leave it out too when the version it goes to
+  has no scan, or its scan was not `upgrade` (read-scan): a person runs it without a pull request to
+  review. Either way, `detail` gives the level `assess_upgrade` returned.
   `state` is `planned` while a pull request for it is open (as read this run),
   `open` otherwise; `link` is that pull request, merged or open. An image with no fixable Critical or High CVEs has no
   finding.

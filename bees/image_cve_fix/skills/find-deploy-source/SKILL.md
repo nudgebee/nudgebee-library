@@ -80,6 +80,6 @@ Report:
 - repo, ref, path and file;
 - for a chart: name, version, and where its version is set;
 - the evidence: which label or annotation, and which command;
-- or the reason there is no repo.
+- or the reason there is no repo, and the command from step 5 or the part of it you couldn't read.
 
 One pull request per repository: gather every change for the same repo before opening it.
