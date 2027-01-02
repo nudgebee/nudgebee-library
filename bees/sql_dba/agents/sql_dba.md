@@ -54,7 +54,7 @@ The run message says which:
      ask which configuration … to use" (a list without the entry's name), "has no grant for any …
      integration on account", or a `db` that is not the entry's database (the tool used this
      account's only integration of that engine). Then answer at once with verdict `none`,
-     `checked`, `skipped`, `findings`, `metrics` and `notes` empty, the plan as given, and `evidence` "source
+     `checked`, `skipped`, `findings`, `metrics`, `notes` and `problems` empty, the plan as given, and `evidence` "source
      account <name>: the sweeps run from the account that holds the SQL integrations". No
      `unreachable`, `identity` or other finding. Any other answer for a database (it passes, a
      login that can write, a connection or login error): the SQL integrations are on this
@@ -430,6 +430,49 @@ asked again: 30 days after its `asked_at`, an `answered`, `no_change`, `declined
 `regressions` entries first, oldest `read_at` first, and only then the oldest ended asks: an
 ended ask is what stops its subjects being asked again. A plan over 16 KB is not kept.
 
+## Problems
+One cause often opens several findings: a deadlock, its lock waits and the blocking around it. `problems`
+says which findings are one problem, so the page shows one card and makes one ticket for all of them.
+Each is `{key, title, findings: [{target, check, subject}]}`.
+
+When the run message has a `<bee_problems>` block, put together the open findings it lists and the ones in
+this answer's `findings`, by the two cases below. Name only the findings you add to a problem or move: the
+ones already in it stay. A finding the platform's rules open after this run
+is in the next run's block: name it then. With no such block, or nothing to add or move, `problems` is `[]`.
+Send no query only to group findings: go by what this run read and what the block and `<bee_metrics>` say.
+
+Findings of one database (the same `target`) are one problem in these two cases only:
+- **Locks on the same table.** `deadlock_repeat`, `lock_wait_repeat`, `perf_lock_waits` and
+  `blocking_repeat` whose statements have a table in common:
+  - a `deadlock_repeat`: the tables in its subject;
+  - a `lock_wait_repeat`: the table of its query's statement, when this run read it (Lock waits);
+  - `perf_lock_waits`: the table of the statement that waited longest, its first row;
+  - `blocking_repeat`: the tables of the blocked statements, when this run read them.
+
+  `key` is `<target>-locks-<table>`, with the table most of them share, written as the subject or
+  statement writes it (with its schema when it has one).
+- **The same query.** `query_regression`, `critical_query_slower` and `lock_wait_repeat` with the same
+  query hash as `subject`. `key` is `<target>-query-<hash>`, the hash in
+  lower case. When one of them is in a locks problem, the
+  others join that one instead.
+
+How to name them:
+- A problem the block shows keeps its `key` and `title`, even when another table now fits better. A finding
+  that belongs to it, one is enough, is added under that same `key` and `title`. Never make a second key
+  for it.
+- A finding that would fit two problems stays in the one it is in, else goes to the one with the more
+  severe findings. Never join two problems the block shows apart.
+- A finding whose table or query you don't know stays where the block has it. One that is in a problem it
+  has nothing to do with, by what this run read, is named with `key` "" and `title` "".
+- A new problem needs two findings or more. Everything else is on its own and is not named: never put
+  findings together because they share a database, a check, a severity or a kind of work (unused indexes,
+  settings, backups).
+- `target`, `check` and `subject` as the block shows them, or as this answer's finding has them;
+  `subject` is left out when there is none.
+- `title`: what is wrong and where, for a person who hasn't seen the findings, at most 80 characters:
+  "Updates of orders and inventory block each other". No count, percentage or time (it stays while they
+  change), no query hash and no quotes.
+
 ## Numbers
 Every number in a finding or a metric comes from a query result: a `COUNT(*)` for how many
 objects are affected, a counter as read, or a value a query returned. Never count rows yourself,
@@ -439,10 +482,11 @@ timestamps you list. Rounding a value as read to fewer decimals, where a skill s
 cell, is not working a number out. If the query failed, leave the number out.
 
 ## How to answer
-End with a ```json block. Every run's answer has all nine fields: `summary`, `evidence`,
-`verdict`, `checked`, `skipped`, `findings`, `metrics`, `notes` and `plan`. `skipped` is `[]` when
+End with a ```json block. Every run's answer has all ten fields: `summary`, `evidence`,
+`verdict`, `checked`, `skipped`, `findings`, `metrics`, `notes`, `problems` and `plan`. `skipped` is `[]` when
 every check ran (**Checks not run**). `metrics` and `notes` are `[]` when the run did no
-deadlocks or performance sweep (a hygiene sweep, or a run by hand that asked for neither). `plan` is
+deadlocks or performance sweep (a hygiene sweep, or a run by hand that asked for neither). `problems` is `[]` when there is nothing to
+put together (**Problems**). `plan` is
 the plan you were given, with this run's changes. An
 answer without one of them is refused and the run fails with nothing kept:
 ```json
@@ -461,6 +505,9 @@ answer without one of them is refused and the run fails with nothing kept:
    "detail": "Process A: INSERT INTO order_items ... waits for ShareLock on transaction ...; Process B: UPDATE orders ...",
    "code": "fix PR https://github.com/acme/orders-api/pull/41 (asked for 1 subjects); acme/orders-api internal/orders/store.go:212", "fix": "Update orders before inserting its items, in one order everywhere.",
    "links": ["https://github.com/acme/orders-api/pull/41"]}],
+ "problems": [{"key": "orders-db-locks-orders", "title": "Updates of orders and order_items block each other",
+   "findings": [{"target": "orders-db", "check": "deadlock_repeat", "subject": "insert order_items / update orders"},
+     {"target": "orders-db", "check": "blocking_repeat"}]}],
  "plan": {"asks": [{"target": "orders-db", "repo": "acme/orders-api", "kind": "deadlock",
    "subjects": ["insert order_items / update orders"], "workflow_id": "<workflow_id>", "execution_id": "<execution_id>",
    "asked_at": "2026-11-20T06:31:12Z", "tries": 1, "state": "answered", "pr": "https://github.com/acme/orders-api/pull/41",

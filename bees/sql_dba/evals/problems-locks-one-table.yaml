@@ -1,0 +1,4 @@
+name: "Performance sweep on one SQL Server database where bee_problems lists deadlock_repeat 'update shop.customer_credit / update shop.inventory' with problem none, and the lock-wait query's first row is an UPDATE of shop.customer_credit - problems has one entry with key <target>-locks-shop.customer_credit that names the deadlock_repeat finding (subject as shown) and perf_lock_waits, and a title with no number"
+trigger: fixtures/performance-run.json
+expect:
+  verdict: checked

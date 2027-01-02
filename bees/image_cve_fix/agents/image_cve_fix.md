@@ -151,6 +151,7 @@ End with a ```json block. All fields are required, and `evidence` is never omitt
  "metrics": [{"target": "all", "metric": "fixable_critical", "value": 15}, {"target": "all", "metric": "fixable_high", "value": 288},
    {"target": "ghcr.io/acme/web", "metric": "fixable_critical", "value": 1}, {"target": "ghcr.io/acme/web", "metric": "fixable_high", "value": 59},
    {"target": "ghcr.io/acme/search", "metric": "cves_fixed", "value": 6}, {"target": "ghcr.io/acme/web", "metric": "prs_opened", "value": 1}],
+ "problems": [],
  "plan": {"total": 303, "images": {"ghcr.io/acme/web": {"tag": "1.4.2", "critical": 1, "high": 59, "state": "upgrade_pr",
    "rules": 6, "candidate": "1.6.0", "confidence": "Medium", "pr": "https://github.com/acme/infra/pull/12", "declined": [],
    "scan": null, "scan_tries": {"1.6.0": 1}, "proof": null,
@@ -187,10 +188,33 @@ End with a ```json block. All fields are required, and `evidence` is never omitt
   yet: ask the owner how it is deployed". A pull request you couldn't read this run is not `review`
   either: `next` is none and `detail` says it couldn't be read.
   When find-deploy-source found no repository for the image's workload, `detail` starts "No repository
-  deploys this" and ends with the command it gave; `next` is `ticket`.
+  deploys this"; `next` is `ticket`, unless it is `input` (above). The command it gave goes in `fix_code`, not in `detail`: the page
+  shows it with a Copy button.
+  `fix_code` (only then): that one command, ready to run, with the real release, chart, version and
+  namespace as you read them. No quotes and no placeholder; when a part couldn't be read, leave
+  `fix_code` out and say in `detail` which part is missing. Leave it out too when the version it goes to
+  has no scan, or its scan was not `upgrade` (read-scan): a person runs it without a pull request to
+  review. Either way, `detail` gives the level `assess_upgrade` returned.
   `state` is `planned` while a pull request for it is open (as read this run),
   `open` otherwise; `link` is that pull request, merged or open. An image with no fixable Critical or High CVEs has no
   finding.
+- `problems`: which findings are one job, as `{key, title, findings: [{target, check}]}`, so the page shows
+  one card and makes one ticket for all of them. When the run message has a `<bee_problems>` block, put
+  together the findings it lists and this answer's. Name only the ones you add to a job or move: the ones
+  already in it stay. With no such block, or nothing to add or move, `[]`. Findings are one job in these cases only, the first that applies:
+  - one pull request, open now, fixes them (the same `link`): `pr-<repository name>-<number>`;
+  - one release is upgraded to fix them: the same Helm release, chart version and namespace, whether by a
+    pull request to open or by its `fix_code`: `upgrade-<namespace>-<release>`;
+  - their next step is to mirror a newer upstream image (choose-resolution step 4): `mirror-images`.
+
+  A new job needs two findings or more. Every other image is on its own and is not named: never put
+  images together because they share a namespace, a severity, a state or a CVE. An image with `next`
+  `input` or `fix_access` is never in one. A job the block shows keeps its `key` and
+  `title`, and an image that needs it too, one is enough, is added under them. An image whose next step is
+  no longer that job's moves to another job of two images or more; when there is none (a pull request for
+  that image alone), it is named with `key` "" and `title` "". `title`: the job in plain words, at most
+  80 characters ("Mirror newer upstream images", "Upgrade the kubewatch release in monitoring"), with no
+  count, since it stays while images come and go.
 - `metrics`, only from step 2's count and the work since the last scheduled run: `fixable_critical`
   and `fixable_high` per image and as `target: all`; `cves_fixed` per image whose fix step 8 proved
   (how many of its CVEs went); `prs_opened` per image a pull request was opened for (`opened` only, or

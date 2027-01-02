@@ -1,7 +1,7 @@
 schema: bee/v1
 name: image_cve_fix                     # canonical: snake_case, fixed forever
 display_name: Image CVE Fix
-version: 1.11.0
+version: 1.12.1
 description: Brings down fixable Critical and High CVEs on the images running in the namespaces you choose. For each image it finds the cheapest fix that works, scans a newer version before asking to upgrade, opens the pull request, and proves the result on the running image.
 author: { name: Nudgebee }
 
@@ -56,6 +56,7 @@ output:                                 # summary, evidence and runs are built i
         title: { type: string }
         detail: { type: string }
         fix: { type: string }
+        fix_code: { type: string }
         value: { type: number }
         unit: { enum: [cves] }
         link: { type: string }
@@ -71,6 +72,24 @@ output:                                 # summary, evidence and runs are built i
         metric: { type: string, enum: [fixable_critical, fixable_high, cves_fixed, prs_opened] }
         value: { type: number }
       required: [target, metric, value]
+  # Which open findings are one problem: the page then shows one card, and makes one ticket, for all of
+  # them. A platform that doesn't read the list ignores it.
+  problems:
+    type: array
+    items:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            properties:
+              target: { type: string }
+              check: { type: string }
+            required: [target, check]
+      required: [key, title, findings]
   plan:
     type: object
 

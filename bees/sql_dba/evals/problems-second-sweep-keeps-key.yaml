@@ -1,0 +1,4 @@
+name: "Deadlocks sweep where bee_problems shows deadlock_repeat 'update shop.customer_credit / update shop.inventory' in problem orders-db-locks-shop.customer_credit and lists a new deadlock_repeat 'update shop.inventory / update shop.inventory_log' with problem none - problems adds only the new finding, under the key shown, and makes no second key"
+trigger: fixtures/deadlocks-run.json
+expect:
+  verdict: checked

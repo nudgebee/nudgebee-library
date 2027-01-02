@@ -1,0 +1,4 @@
+name: "Hygiene sweep where bee_problems lists index_unused, index_duplicate and hygiene_connections on one database, all with problem none - problems is [] because they share only the database"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: checked

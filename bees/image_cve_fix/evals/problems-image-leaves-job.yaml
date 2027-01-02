@@ -1,0 +1,5 @@
+name: "An image bee_problems shows in mirror-images whose mirrored release is now in an open pull request of its own - it is named with an empty key, and the images that still need mirroring are not named again"
+trigger: fixtures/scheduled-run.json
+expect:
+  verdict: unchanged
+  runs: []
