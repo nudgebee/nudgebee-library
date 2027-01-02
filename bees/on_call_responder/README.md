@@ -13,6 +13,7 @@ read them, it would have posted "Would escalate".
 
 **What starts it:** every alert Nudgebee ranks P0 or P1 (a score of 60 and up), and a handover each day at
 09:00 IST, which can be set to another time. The same alert on the same workload starts one run in 30 minutes.
+An alert that is raised to P0 or P1 after it arrived starts a run when its investigation ends.
 
 **What it posts:** one Slack thread per shift. The first decision opens it, later ones reply in it, and the
 handover ends it with what is still open. People mark a decision with :white_check_mark: (right) or :x:
@@ -29,4 +30,6 @@ Limits in this version:
 - "Would watch" is not followed up until the handover.
 - Two alerts at the same moment at the start of a shift can open two threads. The handover then reads only the last.
 - If an alert gets worse within 30 minutes under the same title, that repeat doesn't start another run.
+- The first alert of a new kind gets its real rank a few seconds after it arrives. If that raises it to P0 or P1,
+  the run starts only when the investigation ends, and not at all when the alert isn't investigated.
 - Keep the automation that opens your incident channels running: this task agent does not replace it yet.

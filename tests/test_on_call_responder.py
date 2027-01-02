@@ -27,5 +27,17 @@ class PracticeOnly(unittest.TestCase):
             self.assertIn("replace('<', '&lt;')", message)
 
 
+class Triggers(unittest.TestCase):
+    def test_every_alert_trigger_shares_the_rank_and_the_key(self):
+        """A raised alert is caught later, and an alert already decided on is not run again."""
+        with open(os.path.join(PACK, "triggers", "triggers.yaml")) as f:
+            events = [t for t in yaml.safe_load(f)["triggers"] if t["type"] == "event"]
+        self.assertEqual(
+            ["event.created", "investigation.completed", "investigation.failed"], [t["params"]["on"] for t in events]
+        )
+        self.assertEqual(1, len({t["params"]["filter"] for t in events}))
+        self.assertEqual(1, len({t["dedupe"] for t in events}))
+
+
 if __name__ == "__main__":
     unittest.main()

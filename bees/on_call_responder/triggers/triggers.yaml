@@ -5,12 +5,31 @@ triggers:
   - name: alert
     type: event
     params:
-      on: event.created
+      "on": event.created
       filter: "{{ event.computed_priority in ['P0', 'P1'] }}"
     # One run for the same alert on the same workload in half an hour. The title is part of the key, so
     # a different alert on that workload still gets its own run.
     dedupe: "{{ event.subject_namespace }}/{{ event.subject_owner }}/{{ event.title }}"
     window: 30m
+  # The first alert of a new kind gets a placeholder rank, and the real one seconds later. Nothing
+  # announces that change, so an alert raised to P0 or P1 never matches the trigger above. The end of
+  # its investigation is the next event, and it carries the rank as it is then.
+  # Same key as above with a longer window: an alert the agent already decided on is not run again.
+  - name: raised
+    type: event
+    params:
+      "on": investigation.completed
+      filter: "{{ event.computed_priority in ['P0', 'P1'] }}"
+    dedupe: "{{ event.subject_namespace }}/{{ event.subject_owner }}/{{ event.title }}"
+    window: 6h
+  # The same, for an investigation that failed or was given up.
+  - name: raised_not_investigated
+    type: event
+    params:
+      "on": investigation.failed
+      filter: "{{ event.computed_priority in ['P0', 'P1'] }}"
+    dedupe: "{{ event.subject_namespace }}/{{ event.subject_owner }}/{{ event.title }}"
+    window: 6h
   # 09:00 IST. The installer can set another time for each account.
   - name: handover
     type: schedule
