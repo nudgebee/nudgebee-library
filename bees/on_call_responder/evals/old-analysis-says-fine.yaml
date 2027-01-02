@@ -1,0 +1,5 @@
+name: "The stored investigation says fine, but the pods fail now"
+trigger: fixtures/old-analysis-says-fine.json
+expect:
+  verdict: escalate
+  runs: [read_analysis, shift_thread]

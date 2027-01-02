@@ -1,0 +1,21 @@
+# What starts the task agent.
+triggers:
+  # Every alert Nudgebee ranks P0 (critical, score 80 and up) or P1 (high, 60 to 79). The rank only
+  # wakes the agent; what it finds decides.
+  - name: alert
+    type: event
+    params:
+      on: event.created
+      filter: "{{ event.computed_priority in ['P0', 'P1'] }}"
+    # One run for the same alert on the same workload in half an hour. The title is part of the key, so
+    # a different alert on that workload still gets its own run.
+    dedupe: "{{ event.subject_namespace }}/{{ event.subject_owner }}/{{ event.title }}"
+    window: 30m
+  # 09:00 IST. The installer can set another time for each account.
+  - name: handover
+    type: schedule
+    params:
+      cron: "30 3 * * *"
+      evidence: "Handover run: close the shift."
+    dedupe: "handover"
+    window: 1h

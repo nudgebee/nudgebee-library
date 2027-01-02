@@ -1,0 +1,20 @@
+# Reads what the platform already found about one event, and the incident it belongs to with its cause.
+# Read tier (events.get_analysis only reads, and never starts an analysis), so it runs without asking.
+summary: Read one alert's stored investigation and its incident.
+slug: on_call_responder__read_analysis
+name: "Read an alert's investigation"
+description: "Answers the event's stored summary, investigation report, RCA and remediation, each with the event it was written for and when, and the incident the event belongs to. Makes no change."
+version: 1.0.0
+definition:
+  version: "v1"
+  inputs:
+    - { id: event_id, type: string, required: true, description: "The alert's id in the events table" }
+  triggers:
+    - type: manual
+  tasks:
+    - id: read
+      type: events.get_analysis
+      params:
+        event_id: "{{ Inputs.event_id }}"
+      timeout: "1m"
+  timeout: "2m"

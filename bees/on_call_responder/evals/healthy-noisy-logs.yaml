@@ -1,0 +1,5 @@
+name: "Error log spike on a healthy workload, caused by cancelled requests"
+trigger: fixtures/healthy-noisy-logs.json
+expect:
+  verdict: close
+  runs: [read_analysis, shift_thread]

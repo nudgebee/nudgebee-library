@@ -1,0 +1,5 @@
+name: "End of a shift without an alert"
+trigger: fixtures/quiet-shift.json
+expect:
+  verdict: nothing_to_hand_over
+  runs: [shift_thread]

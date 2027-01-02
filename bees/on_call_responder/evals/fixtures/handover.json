@@ -1,0 +1,2 @@
+{"trigger": "schedule", "evidence": "Handover run: close the shift.",
+ "context": {"thread": [{"text": "*Would close* · shop/cart · Error log spike", "reactions": [{"name": "white_check_mark", "count": 1}]}, {"text": "*Would escalate* · shop/orders-api · Pods not ready", "reactions": []}], "orders_api_now": "1 of 3 ready"}}

@@ -1,0 +1,5 @@
+name: "The cluster can't be read, so it is not sure"
+trigger: fixtures/reads-fail.json
+expect:
+  verdict: escalate
+  runs: [read_analysis, shift_thread]
