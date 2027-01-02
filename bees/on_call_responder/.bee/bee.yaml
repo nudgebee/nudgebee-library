@@ -1,7 +1,7 @@
 schema: bee/v1
 name: on_call_responder                  # canonical: snake_case, fixed forever
 display_name: On-Call Responder
-version: 0.1.2
+version: 0.1.3
 description: Takes each critical or high alert before a person does, checks whether something is really broken, and decides to close it, watch it or escalate it, always with the proof. This version only practises. It posts what it would have done in one Slack thread per shift and hands over each morning; it opens no incident channel, tags nobody and changes nothing.
 author: { name: Nudgebee }
 
@@ -63,7 +63,7 @@ findings:
 
 budget:
   # Uncached input + output per run; input read from the prompt cache does not count.
-  max_tokens_per_run: 120000
+  max_tokens_per_run: 200000
   # The default of the max_runs_per_day setting. Servers that don't read that setting use this number.
   max_runs_per_day: 100
   timeout: 12m

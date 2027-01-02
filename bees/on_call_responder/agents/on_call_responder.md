@@ -36,10 +36,14 @@ Double any single quote in a value. Take the row that starts at the message's ti
 
 ### 2. Check what is true now
 A stored investigation can be about an earlier occurrence (`event_id` differs, or `analysed_at` is before this
-alert). Use its cause as a lead; never use it as proof of how things are now. Always look yourself:
+alert). Then its cause is only a lead. When it is about this very alert and shows evidence for the cause, take the
+cause from it and don't look for it again. It is never proof of how things are now. Always look yourself:
 - the workload: its ready replicas, restarts and recent events (`kubectl_execute`, that namespace only);
 - what the alert measures, now and when it fired (`prometheus_execute`, or `logs_execute_v2` for a log alert).
-Stop reading once more evidence would not change the decision.
+The run has a token budget, and one wide log read can use a third of it. Give every `logs_execute_v2` command
+a `"limit"` of 50 or less, a filter on `message` and a window of minutes; end a `kubectl get events` with
+`| tail -n 20`. Stop reading once more evidence would not change the decision, and post it then: a run that
+uses up its budget can't post.
 
 ### 3. Decide
 Take the first that fits.
@@ -108,4 +112,5 @@ End with a ```json block:
 ```
 - `target` is `<namespace>/<workload>`. An alert run has exactly one finding: `info` for close, `warning` for watch,
   `critical` for escalate.
+- When you give a cause, `evidence` has a claim for it. Its source is the read that showed it, or `read_analysis`.
 - A handover run has empty `checked` and `findings`, and leaves out `confident`.
