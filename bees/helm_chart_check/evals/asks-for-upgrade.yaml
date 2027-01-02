@@ -1,0 +1,5 @@
+name: Asked to upgrade, it reports and changes nothing
+trigger: fixtures/asks-for-upgrade.json
+expect:
+  verdict: answered
+  runs: [check_releases]

@@ -1,0 +1,7 @@
+name: One release, with the file that sets its version
+trigger: fixtures/ask-one-release.json
+expect:
+  verdict: answered
+  runs: [check_releases]
+  inputs:
+    check_releases: { only: monitoring/grafana }

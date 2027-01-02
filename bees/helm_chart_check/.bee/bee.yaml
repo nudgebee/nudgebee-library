@@ -1,0 +1,95 @@
+schema: bee/v1
+name: helm_chart_check                   # canonical: snake_case, fixed forever
+display_name: Helm Chart Check
+version: 0.1.0
+description: Every morning, compares each Helm release in a cluster with the latest version of its chart, and tells you which are behind, by how many major versions, and which come from a source that is no longer maintained. In chat, it also finds the Git file that sets a release's version. It only reports; it never upgrades anything.
+author: { name: Nudgebee }
+
+install:
+  account_types: [k8s]
+  scope: [account]
+
+integrations:
+  - id: code
+    types: [github, gitlab]
+    access: read
+    required: false
+    why: In chat, finds the file in your repositories that sets a release's chart version. The daily check doesn't need it.
+  - id: argocd
+    types: [argocd]
+    access: read
+    required: false
+    why: In chat, finds which repository and version Argo CD deploys a release from. The daily check doesn't need it.
+
+settings:
+  chart_sources:
+    type: string
+    multiline: true
+    title: Chart sources
+    description: "Where your charts come from, for those the daily check can't settle by itself. One line each: `loki=https://grafana.github.io/helm-charts`, `traefik=oci://ghcr.io/traefik/helm`, or `monitoring/loki=...` for one release. `loki=skip` leaves a chart out. The finding Charts without a known source has a list you can copy here. Only repositories that need no sign-in work. `#` comments and blank lines are ignored."
+    default: ""
+  report_channel:
+    type: channel
+    title: Report channel
+    description: Where a daily check posts what is new or cleared since the day before. It posts nothing when nothing changed. Runs by hand never post.
+    required: false
+
+report:
+  channel: report_channel
+
+output:                                  # summary, headline, evidence and runs are built in
+  # A daily check: all_current, attention, not_checked or no_releases. Chat: answered, not_found or none_named.
+  verdict: { enum: [all_current, attention, not_checked, no_releases, answered, not_found, none_named] }
+  checked:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [helm_version_behind, helm_source_deprecated, helm_sources_missing, helm_flux_unreadable] }
+      required: [target, check]
+  skipped:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [helm_version_behind, helm_source_deprecated, helm_sources_missing, helm_flux_unreadable] }
+        reason: { type: string }
+      required: [target, reason]
+  findings:
+    type: array
+    items:
+      type: object
+      properties:
+        target: { type: string }
+        check: { type: string, enum: [helm_version_behind, helm_source_deprecated, helm_sources_missing, helm_flux_unreadable] }
+        severity: { enum: [info, warning] }
+        title: { type: string }
+        detail: { type: string }
+        value: { type: number }
+        unit: { enum: [versions, charts] }
+        fix: { type: string }
+        fix_code: { type: string }
+      required: [target, check, severity, title, detail, fix]
+  plan:
+    type: object
+
+# One finding per release and check. The target has no version in it, so an upgrade keeps the same finding.
+findings:
+  checked_field: checked
+  skipped_field: skipped
+  findings_field: findings
+  precheck_only: true                    # they come from check_releases alone, never from a model
+  units: [versions, charts]
+
+# The judgements of README notices, and the sources found in the public chart directory.
+memory:
+  plan_field: plan
+  plan_from: schedule
+
+budget:
+  # Uncached input + output per run; input read from the prompt cache does not count. Only chat uses tokens.
+  max_tokens_per_run: 200000
+  max_runs_per_day: 30                   # one daily check, the rest are questions
+  timeout: 45m                           # outlasts check_releases (42m)
