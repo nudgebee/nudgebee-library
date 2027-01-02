@@ -2,20 +2,22 @@
 # from the agent's structured answer, never written by it: package names, versions and error lines go in code spans,
 # free text loses HTML, Markdown links and URL schemes, `@` can't mention anyone, and links survive only to
 # github.com, pkg.go.dev, pypi.org and npmjs.com. It posts only on a pull request opened by Dependabot whose head is
-# still the commit the agent judged (a person who pushed since gets no comment). The last line is the agent's
-# marker: the verdict and the updates it was given, read back on the next sweep.
+# still the commit the agent judged (a person who pushed since gets no comment). The agent copies that commit from
+# its listing and may cut the copy short or get its end wrong, so its first 7 characters name it, and the review and
+# the marker use the head GitHub gives. The last line is the agent's marker: the verdict and the updates it was
+# given, read back on the next sweep.
 # Change tier (it posts on GitHub): runs without asking outside production, asks first in production.
 summary: Post the verdict on one Dependabot pull request.
 slug: dependency_pr__post_verdict
 name: "Post the verdict on a Dependabot pull request"
 description: "Checks the pull request is Dependabot's and still at the judged commit, then posts one comment: the verdict, each update with its release notes and where the code uses it, each CI job and what failed it, and whether tests were verified."
-version: 1.1.1
+version: 1.1.2
 definition:
   version: "v1"
   inputs:
     - { id: repo, type: string, required: true, description: "owner/name" }
     - { id: pr_number, type: number, required: true, description: "The pull request's number" }
-    - { id: head_sha, type: string, required: true, description: "The head commit the verdict is about; nothing is posted if the pull request has moved on" }
+    - { id: head_sha, type: string, required: true, description: "The head commit the verdict is about: the listing's head, all 40 characters; nothing is posted if the pull request has moved on" }
     - { id: verdict, type: string, required: true, description: "safe, needs_change, breaking or cant_tell" }
     # An array input reaches the agent as an array of strings, so each item is one JSON object as a string.
     - { id: updates, type: array, required: true, description: "Dependabot's updates sorted by name, each one JSON object as a string: {name, from, to, type (major/minor/patch), notes_url, uses (path:line list, at most 5)}" }
@@ -32,16 +34,16 @@ definition:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
         pr_number: "{{ Inputs.pr_number }}"
-    # A Dependabot pull request still at the commit judged; anything else is left alone.
+    # A Dependabot pull request still at the commit judged (the same first 7 characters); anything else is left alone.
     - id: post
       type: scm.github.pr_review
       depends_on: [pull]
-      if: "{{ Tasks['pull'].output.author == 'dependabot[bot]' and Tasks['pull'].output.head_sha == Inputs.head_sha }}"
+      if: "{{ Tasks['pull'].output.author == 'dependabot[bot]' and (Inputs.head_sha | trim | lower | length) >= 7 and (Inputs.head_sha | trim | lower)[:7] == Tasks['pull'].output.head_sha[:7] }}"
       params:
         integration_id: "{{ Install.integrations.repos.id }}"
         repo: "{{ Inputs.repo }}"
         pr_number: "{{ Inputs.pr_number }}"
-        commit_id: "{{ Inputs.head_sha }}"
+        commit_id: "{{ Tasks['pull'].output.head_sha }}"
         body: |-
           {%- set links = '^https://(github\\.com|pkg\\.go\\.dev|pypi\\.org|www\\.npmjs\\.com)/[^\\s()<>]*$' -%}
           {%- set v = Inputs.verdict -%}
@@ -75,7 +77,7 @@ definition:
           {%- endif %}
 
           <sub>Checked by the Nudgebee Dependency PR Reviewer task agent from CI logs, release notes and code search. It never approves or merges.</sub>
-          <!-- nudgebee-dependency-pr v1 head={{ Inputs.head_sha | regex_replace('[^0-9a-f]', '') }} verdict={{ v | regex_replace('[^a-z_]', '') }} updates={% for raw in Inputs.updates %}{% set u = (raw | from_json) if raw is string else raw %}{{ u.name | regex_replace('[^A-Za-z0-9@/._+~-]', '') | regex_replace('-{2,}', '-') }}={{ u.to | regex_replace('[^A-Za-z0-9._+~-]', '') | regex_replace('-{2,}', '-') }}{% if not loop.last %},{% endif %}{% endfor %} -->
+          <!-- nudgebee-dependency-pr v1 head={{ Tasks['pull'].output.head_sha | regex_replace('[^0-9a-f]', '') }} verdict={{ v | regex_replace('[^a-z_]', '') }} updates={% for raw in Inputs.updates %}{% set u = (raw | from_json) if raw is string else raw %}{{ u.name | regex_replace('[^A-Za-z0-9@/._+~-]', '') | regex_replace('-{2,}', '-') }}={{ u.to | regex_replace('[^A-Za-z0-9._+~-]', '') | regex_replace('-{2,}', '-') }}{% if not loop.last %},{% endif %}{% endfor %} -->
   # A step skipped by its "if" has no output, so each value checks that the step ran before reading it.
   output:
     result: "{% if 'post' in Tasks and Tasks['post'].output %}commented{% else %}skipped{% endif %}"
@@ -83,5 +85,6 @@ definition:
     posted: "{{ 'post' in Tasks and Tasks['post'].output is defined and Tasks['post'].output is not none }}"
     review_id: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.review_id }}{% endif %}"
     review_url: "{% if 'post' in Tasks and Tasks['post'].output %}{{ Tasks['post'].output.review_url }}{% endif %}"
-    skipped_because: "{% if not ('post' in Tasks and Tasks['post'].output) %}{% if Tasks['pull'].output.author != 'dependabot[bot]' %}not a Dependabot pull request{% else %}the pull request moved on from {{ Inputs.head_sha[:7] }}{% endif %}{% endif %}"
+    # It can't tell a pull request that moved on from a head or number copied wrong, so it names both commits.
+    skipped_because: "{% if not ('post' in Tasks and Tasks['post'].output) %}{% set given = Inputs.head_sha | trim | lower %}{% if Tasks['pull'].output.author != 'dependabot[bot]' %}not a Dependabot pull request{% elif given | length < 7 %}head_sha \"{{ given }}\" is too short to name a commit{% else %}{{ Inputs.repo }}#{{ Inputs.pr_number | int }} is at {{ Tasks['pull'].output.head_sha[:7] }}, not {{ given[:7] }}: it moved on, or pr_number or head_sha is wrong{% endif %}{% endif %}"
   timeout: "5m"
